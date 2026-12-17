@@ -63,8 +63,10 @@ Start new ideas as `fog` (title only) and add detail as it becomes known.
   topics), `sources` (items with `url`, `title`, `accessed`), `nodes`. Body: the summary, ≤ 1,500 chars.
 - **profile** (`project.md`): `ambition` (`throwaway` \| `prototype` \| `personal-tool` \|
   `product` \| `production`), `lifespan` (`days` \| `months` \| `years`), `audience` (`me` \|
-  `team` \| `public`), `team_size`, `parallel_agents`, `data_sensitivity` (`none` \|
-  `personal` \| `regulated`), `platforms`, `stack`, `taste`, `constraints`. Body: the vision.
+  `team` \| `public`), `team_size` (a number, at least 1), `parallel_agents` (a number),
+  `data_sensitivity` (`none` \| `personal` \| `regulated`), `platforms` and `stack` (short
+  words: `[web]`, `[typescript, react]`), `taste` and `constraints` (lists of short
+  sentences). Leave out what you don't know. Body: the vision.
 
 Patch stamps `created` itself; don't send it.
 

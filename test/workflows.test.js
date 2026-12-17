@@ -31,7 +31,7 @@ const errorsOf = (visionDir) => validateIndex(buildIndex(visionDir)).errors.map(
 test('every shipped recipe reads, is valid, and every step resolves', (t) => {
   assert.deepEqual(shippedProblems(), []);
   const shipped = shippedWorkflows();
-  assert.deepEqual(shipped.map((w) => w.id).sort(), ['grill', 'init', 'research']);
+  assert.deepEqual(shipped.map((w) => w.id).sort(), ['concern-check', 'expand-node', 'grill', 'init', 'research', 'review']);
   const ids = new Set(shipped.map((w) => w.id));
   for (const wf of shipped) {
     assert.equal(wf.file, `workflows/${wf.id}.yaml`);
@@ -67,7 +67,7 @@ test('vi workflow lists the workflows; one workflow prints its steps and the sec
   const root = dirname(visionDir);
   const list = cli('workflow', '--dir', root);
   assert.equal(list.status, 0, list.stderr);
-  assert.match(list.stdout, /^expand-node: user asks to break down a node \(project\)$/m);
+  assert.match(list.stdout, /^plan-release: user asks to plan a release \(project\)$/m);
   assert.match(list.stdout, /^grill: information you need is missing/m);
   assert.doesNotMatch(list.stdout, /^grill: .*\(project\)$/m);
 
@@ -77,14 +77,14 @@ test('vi workflow lists the workflows; one workflow prints its steps and the sec
   for (const name of ['frontier', 'record', 'ask', 'answers']) assert.match(grill.stdout, new RegExp(`^## ${name}$`, 'm'));
 
   // A step that names another workflow points at it instead of a section.
-  const expand = cli('workflow', 'expand-node', '--dir', root);
-  assert.match(expand.stdout, /^workflow expand-node \(project file \.vision-ide\/workflows\/expand-node\.yaml\)$/m);
+  const expand = cli('workflow', 'plan-release', '--dir', root);
+  assert.match(expand.stdout, /^workflow plan-release \(project file \.vision-ide\/workflows\/plan-release\.yaml\)$/m);
   assert.match(expand.stdout, /^ {2}1\. context: run the grill workflow here \(vi workflow grill\)$/m);
   assert.match(expand.stdout, /^ {2}2\. propose: run the init workflow here \(vi workflow init\)$/m);
 
   const missing = cli('workflow', 'nope', '--dir', root);
   assert.equal(missing.status, 1);
-  assert.match(missing.stderr, /there is no workflow "nope" \(there are: expand-node, grill, init, research\)/);
+  assert.match(missing.stderr, /there is no workflow "nope" \(there are: concern-check, expand-node, grill, init, plan-release, research, review\)/);
 });
 
 test('a project file replaces the shipped recipe: the list marks it, and only its steps and sections are printed', (t) => {

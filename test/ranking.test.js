@@ -223,7 +223,8 @@ test('vi concerns: the ranked list, JSON for the UI, and a pointer to init witho
   const root = dirname(visionDir);
   let r = cli('concerns', '--dir', root);
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /^Concerns to raise: 3\n1\. no-committed-secrets \(high, score 22\.5, one-way\): .*\n2\. no-real-personal-data \(high, score 22\.5\): .*\n3\. rate-limiting \(high, score 15\): Brute force and scraping go unchecked\. Seen: absent: no file matches src\/\*\*\/\*\.ts\.\nNot raised: 25 not for this profile\.\n$/);
+  // two lines each: the risk and the evidence; then the ratings of doing it now and the first source
+  assert.match(r.stdout, /^Concerns to raise: 3\n1\. no-committed-secrets \(high, score 22\.5, one-way\): .*\n {3}now: ux 3, correctness 3, risk 1, cost 1 · OWASP ASVS 5\.0: V13\.3 Secret Management \(\+2\)\n2\. no-real-personal-data \(high, score 22\.5\): .*\n {3}now: .*\n3\. rate-limiting \(high, score 15\): Brute force and scraping go unchecked\. Seen: absent: no file matches src\/\*\*\/\*\.ts\. A no doesn't come back on its own\.\n {3}OWASP ASVS 5\.0, V6\.3\nNot raised: 25 not for this profile\.\n$/);
 
   const json = JSON.parse(cli('concerns', '--json', '--moment', 'expand', '--dir', root).stdout);
   assert.deepEqual(Object.keys(json), ['profile', 'moment', 'node', 'suggestions', 'more', 'dropped', 'lenses']);

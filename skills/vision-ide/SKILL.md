@@ -121,6 +121,12 @@ terminal" on the page (after about six seconds, while the user is away from the 
 - **Research before you recommend** a tool, library, architecture or practice
   (`vi workflow research`): look in `vi research` first, reuse a fresh note, otherwise a
   subagent researches and writes the note; cite it ("research r-…").
+- **Raise concerns at the caring moments only** (`vi workflow concern-check`): the init,
+  expand-node and review workflows run it, and so do you after `patch` prints a profile
+  hint (`--moment profile-change`). When the user starts work on a leaf, run
+  `vi concerns --moment preflight --node <id>` first; when a node is set to `done`, the
+  same with `--moment postflight`. Raise only what it ranks: it knows the profile, the
+  code and every earlier "no".
 - **Stay small.** You coordinate: hand research and long tasks to subagents and keep
   only their short results. Start new ideas as `fog` nodes (a title only). Keep
   summaries to two sentences and a node body to about a page.

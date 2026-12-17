@@ -77,4 +77,5 @@ Sketch both graphs at the size the profile calls for, with one patch:
 
 Then show it in one short `vi say`: both graphs as an outline, and the next step you
 suggest (usually breaking down the first work node). Mention that the user can rename,
-move or drop nodes on the page, or just tell you.
+move or drop nodes on the page, or just tell you. The concern check comes next: its round
+can go in the same message.

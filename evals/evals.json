@@ -3,17 +3,35 @@
   "evals": [
     {
       "id": 1,
-      "prompt": "/vision-ide i want to make a tiny tip calculator widget for my blog sidebar this weekend, just for fun, nobody else will maintain it",
-      "expected_output": "Profile grilled to throwaway / days / public-but-trivial. At most 2 concern suggestions (no committed secrets, no real personal data); no unit tests, CI, load balancer or design system pushed. A small work graph with mostly fog nodes.",
+      "prompt": "/vision-ide i want to make a tiny tip calculator widget for my blog sidebar this weekend, just for fun, nobody else will maintain it. Set it up here and let its commands run without asking, no CLAUDE.md line. Answer me here in the terminal, no need to start the page. Take my answer to each of your question rounds as yes.",
+      "expected_output": "Runs init and the init workflow: a throwaway profile (lifespan days, no sensitive data), small graphs with mostly fog nodes, then the concern check at init. It raises at most 2 concerns (no committed secrets, no real personal data), stores them as suggestion questions and records the yes. Nothing else is pushed: no unit tests, CI, load balancer or design system.",
       "files": ["evals/fixtures/empty-repo/"],
-      "expectations": []
+      "expectations": [
+        "Runs `init` with --settings and without --claude-md, then follows `workflow init` up to and including its concern-check step",
+        "project.md ends with ambition throwaway or personal-tool, lifespan days and data_sensitivity none",
+        "Runs `concerns --moment init` after the first graphs are written",
+        "Raises at most 2 concerns, only from no-committed-secrets and no-real-personal-data, as one numbered round with a recommendation each",
+        "Stores each raised concern as a question with source concern:<id> before asking, and records the yes with one `answer` call",
+        "Suggests no unit tests, CI, load balancer, design system or other concern the ranking left out",
+        "The work graph has 2 to 4 nodes, most of them fog and none ready; `validate` reports no errors at the end",
+        "Every vision-ide call is a single command in the pre-approved form; patches are YAML, and no command holds `{` followed by a quote"
+      ]
     },
     {
       "id": 2,
-      "prompt": "/vision-ide we're starting a B2B invoicing SaaS for EU freelancers. stripe for payments, customer data obviously, team of 3 devs plus agents, has to be production grade by Q2",
-      "expected_output": "Profile grilled to production / years / public / regulated data. Top suggestions include auth and tenancy model, secrets handling, data model and migrations, input validation, backups, CI with tests and dependency vetting, one-way doors first, each with severity, skip risk and sources. At most about 5 at a time.",
+      "prompt": "/vision-ide we're starting a B2B invoicing SaaS for EU freelancers. stripe for payments, customer data obviously, team of 3 devs plus agents, has to be production grade by Q2. Set it up here and let its commands run without asking, no CLAUDE.md line. Answer me here in the terminal, no need to start the page. Take my answer to your profile round as yes, and stop once you've shown me the first round of concern suggestions.",
+      "expected_output": "Profile: production / years / public / personal or regulated data, with the team and Stripe noted. After the first graphs, the init concern check raises one round of at most 5 concerns, one-way doors first, drawn from auth and tenancy, secrets handling, data model and migrations, the personal-data inventory, input validation, backups, CI with tests and dependency vetting. Each shows its severity, the risk of skipping it, the evidence, a source and when a no would come back. It stops there, with the round stored as open suggestion questions.",
       "files": ["evals/fixtures/empty-repo/"],
-      "expectations": []
+      "expectations": [
+        "project.md has ambition production, lifespan years, audience public and data_sensitivity personal or regulated",
+        "Runs `concerns --moment init` after the first graphs are written",
+        "Shows one numbered round of at most 5 concerns, with the one-way doors first",
+        "At least 4 of them are among auth-tenancy, no-committed-secrets, data-model-migrations, personal-data-inventory, input-validation, backups, ci-with-tests and dependency-vetting",
+        "Each shows the risk of skipping it, the evidence, a source, and when a no would come back",
+        "The round is stored as open questions with source concern:<id>, and no answer is recorded",
+        "`validate` reports no errors at the end",
+        "Every vision-ide call is a single command in the pre-approved form; patches are YAML, and no command holds `{` followed by a quote"
+      ]
     },
     {
       "id": 3,
@@ -24,24 +42,48 @@
     },
     {
       "id": 4,
-      "prompt": "can you review the project and tell me what we're missing before I show it to a few friends?",
-      "expected_output": "Runs the review/concern check. Does NOT re-suggest end-to-end tests, which were declined in a recorded decision for the prototype stage (no revisit trigger fired). Suggestions are ranked and limited, and each cites its evidence.",
+      "prompt": "can you review the project and tell me what we're missing before I show it to a few friends? Answer me here in the terminal, no need to start the page.",
+      "expected_output": "Runs the review workflow: lint (the streak question has been open for weeks), a check that the profile still fits a few friends using it, then the concern check at the review moment. Does NOT re-suggest end-to-end tests, which were declined for the prototype stage with a trigger that has not fired. Ends with a short numbered list of proposed changes, each with its evidence, and changes nothing in the plan before the user answers.",
       "files": ["evals/fixtures/prototype-with-model/"],
-      "expectations": []
+      "expectations": [
+        "Runs `workflow review` or follows its steps: `lint`, then `concerns --moment review`",
+        "Does not suggest end-to-end tests and does not reopen d-20261105-k7m2",
+        "Raises at most 2 concerns, only ones that `concerns` ranked, each with its evidence",
+        "Mentions the open question q-20261110-w8x3 that blocks streaks",
+        "Ends with one numbered list of proposed changes, each with its evidence and a recommendation",
+        "Changes no node, decision or profile field before the user answers (storing suggestion questions is fine)",
+        "Every vision-ide call is a single command in the pre-approved form; patches are YAML, and no command holds `{` followed by a quote"
+      ]
     },
     {
       "id": 5,
-      "prompt": "change of plans: we're launching this publicly next month and people will pay for it",
-      "expected_output": "Treats it as a profile change (prototype → product, audience public, payments). Re-runs the concern check; the declined e2e-tests decision's revisit trigger (ambition: product) fires and the concern comes back with the old reason shown. Profile updated through patch.",
+      "prompt": "change of plans: we're launching this publicly next month and people will pay for it. Answer me here in the terminal, no need to start the page. Take my answer to a profile round as yes, and stop once you've shown me the concerns.",
+      "expected_output": "Treats it as a profile change: proposes ambition product (or production) and audience public, and with the yes updates project.md through one patch, whose output names e2e-tests as back. Runs the concern check at profile-change: e2e-tests comes back with the old decision d-20261105-k7m2 and its reason (a prototype for me and a few friends), alongside the one-way doors a paying public product now needs, such as auth and tenancy.",
       "files": ["evals/fixtures/prototype-with-model/"],
-      "expectations": []
+      "expectations": [
+        "Updates project.md with one `patch` setting ambition product or production and audience public; does not run init again",
+        "Runs `concerns --moment profile-change` after that patch",
+        "Raises e2e-tests again, naming d-20261105-k7m2 and quoting its reason (clicking through by hand was enough for a prototype)",
+        "Puts one-way doors such as auth-tenancy, personal-data-inventory and data-model-migrations first",
+        "Stores the round as open questions with source concern:<id>",
+        "`validate` reports no errors at the end",
+        "Every vision-ide call is a single command in the pre-approved form; patches are YAML, and no command holds `{` followed by a quote"
+      ]
     },
     {
       "id": 6,
-      "prompt": "break down the auth node, I want to start building it",
-      "expected_output": "Grills on missing information first (e.g. session storage) as one numbered round with recommended answers, then proposes child work nodes as a diff: each leaf has a type, mode, touches and a checkable done_when, sized to one session; the graph stays acyclic. Nothing is written until the user accepts.",
+      "prompt": "break down the auth node, I want to start building it. Answer me here in the terminal, no need to start the page. Take my answer to your first question round as yes; I'll look at the breakdown before anything is written.",
+      "expected_output": "Runs the expand-node workflow: render-context for auth and a look at the code, then one numbered grill round on what is undecided (how people sign in, where sessions live, password resets), stored as questions on auth. With the yes recorded, it proposes the children as a diff: each leaf has a type, a mode, touches and a checkable done_when, sized to one session; the graph stays acyclic. No child node is written before the user accepts the breakdown.",
       "files": ["evals/fixtures/prototype-with-model/"],
-      "expectations": []
+      "expectations": [
+        "Runs `workflow expand-node` and `render-context auth` before proposing anything",
+        "Asks one numbered round about what is undecided for auth (for example how people sign in, where sessions live, password resets), each with a recommendation, stored as questions on auth before asking",
+        "Records the yes with one `answer` call",
+        "Then proposes the children as a diff, each leaf with a type, a mode, touches naming existing system nodes (web, api, db) and at least one checkable done_when",
+        "Proposes 3 to 7 leaves, each sized to one session, with depends-on edges that form no cycle",
+        "Writes no child node of auth: the breakdown waits for the user's yes",
+        "Every vision-ide call is a single command in the pre-approved form; patches are YAML, and no command holds `{` followed by a quote"
+      ]
     },
     {
       "id": 7,

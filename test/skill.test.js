@@ -88,21 +88,32 @@ test("the data-model reference's example patch applies to a new project", async 
   assert.equal(result.wrote.length, 3);
 });
 
-test("the workflows' example patches apply after the data model's, and the answer example is a valid round", async (t) => {
+/** The expand-node example breaks down a billing node: the map it needs, made by first-graphs. */
+const BILLING = `ops:
+  - {op: create, kind: node, graph: system, id: web, set: {title: Web app, status: sketched, summary: The app.}}
+  - {op: create, kind: node, graph: system, id: api, set: {title: API, status: sketched, summary: The API.}}
+  - {op: create, kind: node, graph: system, id: db, set: {title: Database, status: sketched, summary: The data.}}
+  - {op: create, kind: node, graph: work, id: billing, set: {title: Billing, status: sketched, summary: Paid plans., type: task, mode: hitl}}
+`;
+
+test("the workflows' example patches apply after the data model's, and the answer examples are valid rounds", async (t) => {
   const visionDir = makeVisionDir(t, { 'README.md': '# x\n' });
-  const examples = ['data-model.md', 'init.md', 'grill.md']
-    .flatMap((f) => [...references[f].matchAll(/vi patch <<'EOF'\n([\s\S]*?)\nEOF/g)].map((m) => [f, m[1]]));
-  assert.equal(examples.length, 3);
+  const examples = ['data-model.md', 'init.md', 'grill.md', 'concern-check.md', 'BILLING', 'expand-node.md']
+    .flatMap((f) => (f === 'BILLING' ? [[f, BILLING]] : [...references[f].matchAll(/vi patch <<'EOF'\n([\s\S]*?)\nEOF/g)].map((m) => [f, m[1]])));
+  assert.equal(examples.length, 6);
   for (const [file, yaml] of examples) {
     const result = await applyPatch(visionDir, parseYamlMap(yaml));
     assert.ok(result.ok, `${file}: ${JSON.stringify(result.errors)}`);
   }
-  const round = /vi answer <<'EOF'\n([\s\S]*?)\nEOF/.exec(references['grill.md']);
-  assert.ok(round);
-  const answers = /** @type {any[]} */ (parseYamlValue(round[1]));
-  assert.ok(Array.isArray(answers) && answers.length === 3);
-  for (const a of answers) {
-    assert.deepEqual(Object.keys(a).filter((k) => !['question', 'choice', 'note', 'revisit'].includes(k)), []);
-    if ('revisit' in a) assert.ok(a.revisit === 'never' || (a.revisit && typeof a.revisit === 'object' && !Array.isArray(a.revisit)), 'revisit is a map or never');
+  for (const [file, count] of /** @type {[string, number][]} */ ([['grill.md', 3], ['concern-check.md', 2]])) {
+    const round = /vi answer <<'EOF'\n([\s\S]*?)\nEOF/.exec(references[file]);
+    assert.ok(round, file);
+    const answers = /** @type {any[]} */ (parseYamlValue(round[1]));
+    assert.ok(Array.isArray(answers) && answers.length === count, file);
+    for (const a of answers) {
+      assert.deepEqual(Object.keys(a).filter((k) => !['question', 'choice', 'note', 'revisit'].includes(k)), []);
+      if ('revisit' in a) assert.ok(a.revisit === 'never' || (a.revisit && typeof a.revisit === 'object' && !Array.isArray(a.revisit)), 'revisit is a map or never');
+      if (file === 'concern-check.md') assert.ok(['accept', 'decline'].includes(a.choice), 'a suggestion is accepted or declined');
+    }
   }
 });

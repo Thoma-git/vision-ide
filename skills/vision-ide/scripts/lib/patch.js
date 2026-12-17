@@ -16,6 +16,7 @@ import { ARCHIVE_DIR, buildIndex, CONCERNS_DIR, descendants, NODE_FILE, PROFILE_
 import { isNodeId, newRecordId, recordFileName } from './ids.js';
 import { LOCK_FILE, LockTimeoutError, withWriteLock } from './lock.js';
 import { findRefs, removeRefs } from './refs.js';
+import { revisitContext, revisitDue } from './revisit.js';
 import { CONCERN, GRAPHS, NODE, PROFILE, RECORD_DIRS, SCHEMAS, WORKFLOW } from './schema.js';
 import { commit, diskTree, isWithin, Overlay, UnsupportedFileError } from './tree.js';
 import { validateIndex } from './validate.js';
@@ -46,6 +47,7 @@ import { serializeFrontmatterDoc, serializeYamlFile } from './yaml-io.js';
  * @property {PatchIssue[]} errors
  * @property {Issue[]} warnings     only the warnings this patch adds
  * @property {number} preexisting   errors the project had before this patch
+ * @property {string[]} hints       what to do next: after a profile change, the concern check
  */
 
 /**
@@ -121,7 +123,7 @@ const badOp = (message) => new OpError('bad-op', message);
  * @returns {PatchResult}
  */
 const rejected = (errors, extra = {}) => ({
-  ok: false, applied: false, wrote: [], removed: [], created: {}, hashes: {}, errors, warnings: [], preexisting: 0, ...extra,
+  ok: false, applied: false, wrote: [], removed: [], created: {}, hashes: {}, errors, warnings: [], preexisting: 0, hints: [], ...extra,
 });
 
 /**
@@ -194,6 +196,8 @@ export function planPatch(visionDir, tree, patch, options = {}) {
     if (mismatches.length) return { result: rejected(mismatches, { hashes: current, preexisting }), changes: null };
   }
 
+  // the ops change the index's data in place: keep what the profile hint compares with
+  const was = { profile: index.profile ? structuredClone(index.profile.data) : null, due: dueDecisions(index, options.now) };
   const state = new PatchState(index, options);
   /** @type {PatchIssue[]} */
   const opErrors = [];
@@ -237,9 +241,49 @@ export function planPatch(visionDir, tree, patch, options = {}) {
       errors: [],
       warnings,
       preexisting,
+      hints: profileHints(was, afterIndex, options.now),
     },
     changes,
   };
+}
+
+/** @param {unknown} v @returns {string} */
+const shown = (v) => (v === undefined ? '(none)' : Array.isArray(v) ? `[${v.map(String).join(', ')}]` : String(v));
+
+/**
+ * The ids of the decisions whose revisit trigger has fired.
+ * @param {ProjectIndex} index
+ * @param {Date} [now]
+ * @returns {Set<string>}
+ */
+function dueDecisions(index, now = new Date()) {
+  const ctx = revisitContext(index, now);
+  return new Set([...index.records.values()].filter((r) => r.kind === 'decision' && revisitDue(r.data, ctx).length).map((r) => r.id));
+}
+
+/**
+ * After a change to the profile, the concerns are checked again (the profile-change
+ * moment, design §8.3): one line naming what changed, and the decisions whose revisit
+ * trigger the change fired. A profile created for the first time gets none: init runs
+ * its own concern check.
+ * @param {{ profile: Data | null, due: Set<string> }} before  taken before the ops ran
+ * @param {ProjectIndex} after
+ * @param {Date} [now]
+ * @returns {string[]}
+ */
+function profileHints(before, after, now = new Date()) {
+  const was = before.profile;
+  const is = after.profile?.data;
+  if (!was || !is) return [];
+  const dims = [...new Set([...Object.keys(was), ...Object.keys(is)])].filter((k) => JSON.stringify(was[k]) !== JSON.stringify(is[k]));
+  if (!dims.length) return [];
+  const due = dueDecisions(after, now);
+  const back = [...after.records.values()].filter((r) => due.has(r.id) && !before.due.has(r.id)).map((r) => {
+    const about = Array.isArray(r.data.concerns) && r.data.concerns.length ? r.data.concerns.map(String).join(', ') : String(r.data.title);
+    return `${about} (${String(r.data.status)} in ${r.id})`;
+  });
+  const changed = dims.map((k) => `${k} ${shown(was[k])} → ${shown(is[k])}`).join(', ');
+  return [`the profile changed (${changed}): check the concerns again with vision-ide workflow concern-check, moment profile-change${back.length ? `. Back for another look: ${back.join(', ')}` : ''}`];
 }
 
 /** @param {unknown} patch @returns {PatchIssue[]} */
@@ -845,6 +889,7 @@ export function formatPatchResult(result) {
     for (const f of result.removed) lines.push(`removed ${f}`);
   }
   for (const w of result.warnings) lines.push(`warn  ${w.file} [${w.rule}] ${w.message}`);
+  if (result.applied) for (const h of result.hints ?? []) lines.push(`hint  ${h}`);
   if (result.preexisting) {
     lines.push(`note: the project already had ${plural(result.preexisting, 'error')} before this patch; they don't block patches (run validate)`);
   }

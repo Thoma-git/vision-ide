@@ -18,7 +18,8 @@
  * 3. Score = weight(effective severity) × cost(retrofit) ÷ cost(now): weights
  *    2.5/5/7.5/10, costs 1/2/3.
  * 4. One-way doors first, then the score, then more `absent` evidence, then the id.
- * 5. The top 5 are the suggestions; the rest are counted.
+ * 5. The top 5 are the suggestions; the rest are counted. A concern that is back is always
+ *    a suggestion, even past the top 5: the user was told it would come back.
  */
 import { defaultRevisit, effectiveSeverity, profileMatches } from './concerns.js';
 import { handlingSensor } from './detectors/index.js';
@@ -67,6 +68,8 @@ import { concernDecisions, describeRevisit } from './revisit.js';
  * @property {string | null} evidence    the strongest, in one line
  * @property {Back | null} back
  * @property {Data | null} ifDeclined    the revisit trigger a "no" gets by default (G28)
+ * @property {string | null} asked       an open suggestion question about it: ask that one
+ *   again rather than a second
  */
 /** @typedef {{ id: string, reason: DropReason, detail: string, decision?: string }} Dropped  `decision`: the decision in force that settled it */
 /** @typedef {{ suggestions: Suggestion[], more: Suggestion[], dropped: Dropped[] }} Ranking */
@@ -143,6 +146,12 @@ export function rankConcerns({ concerns, results, index, revisit, moment, node, 
   const profile = index.profile?.data ?? null;
   const covers = coversNode(index, node);
   const parked = [...index.nodes.values()].filter((n) => n.data.status === 'out-of-scope' && Array.isArray(n.data.tags));
+  /** @type {Map<string, string>} concern id → its open suggestion question */
+  const asked = new Map();
+  for (const r of index.records.values()) {
+    const source = r.kind === 'question' && r.data.status === 'open' && typeof r.data.source === 'string' ? r.data.source : '';
+    if (source.startsWith('concern:') && !asked.has(source.slice(8))) asked.set(source.slice(8), r.id);
+  }
   /** @type {Dropped[]} */
   const dropped = [];
   /** @type {Suggestion[]} */
@@ -189,10 +198,12 @@ export function rankConcerns({ concerns, results, index, revisit, moment, node, 
       evidence: strongest(all),
       back: back ? { decision: back.decision.id, status: String(back.decision.data.status), reason: reasonOf(back.decision), why: back.why } : null,
       ifDeclined: defaultRevisit(c.data, profile),
+      asked: asked.get(c.id) ?? null,
     });
   }
   ranked.sort((a, b) => Number(b.oneWay) - Number(a.oneWay) || b.score - a.score || b.absent - a.absent || a.id.localeCompare(b.id));
-  return { suggestions: ranked.slice(0, limit), more: ranked.slice(limit), dropped };
+  const shown = ranked.filter((s, i) => i < limit || s.back);
+  return { suggestions: shown, more: ranked.filter((s) => !shown.includes(s)), dropped };
 }
 
 /**
@@ -238,8 +249,9 @@ const REASON_WORDS = /** @type {Record<DropReason, string>} */ ({
 });
 
 /**
- * `vi concerns` as text: one line per suggestion, then what wasn't raised and why.
- * About 300 characters a suggestion, so five fit in about 1,500 (G10).
+ * `vi concerns` as text: two lines per suggestion (the risk and the evidence; then the
+ * ratings and the first source), then what wasn't raised and why. About 380 characters a
+ * suggestion, so five fit in about 1,900 (G10).
  * @param {Ranking} ranking
  * @param {{ moment?: string, node?: string }} where
  * @returns {string}
@@ -254,8 +266,12 @@ export function formatRanking(ranking, { moment, node }) {
     const tags = [s.severity, `score ${s.score}`, ...(s.oneWay ? ['one-way'] : [])].join(', ');
     const back = s.back ? ` BACK: ${s.back.status} in ${s.back.decision} ("${clip(s.back.reason, 60)}"); ${sentence(s.back.why.join('; '))}` : '';
     const seen = s.evidence ? ` Seen: ${sentence(clip(s.evidence, 80))}` : '';
-    const no = s.ifDeclined ? ` A no returns ${describeRevisit(s.ifDeclined)}.` : '';
-    lines.push(`${i + 1}. ${s.id} (${tags}):${back} ${sentence(clip(s.skip_risk, 110))}${seen}${no}`);
+    const no = s.ifDeclined ? ` A no returns ${describeRevisit(s.ifDeclined)}.` : " A no doesn't come back on its own.";
+    const asked = s.asked ? ` Asked already in ${s.asked}: ask it again, not a second time.` : '';
+    lines.push(`${i + 1}. ${s.id} (${tags}):${back} ${sentence(clip(s.skip_risk, 110))}${seen}${no}${asked}`);
+    const ratings = s.ratings ? `now: ${Object.entries(s.ratings).map(([k, v]) => `${k} ${String(v)}`).join(', ')}` : '';
+    const source = s.sources.length ? `${clip(s.sources[0], 70)}${s.sources.length > 1 ? ` (+${s.sources.length - 1})` : ''}` : '';
+    if (ratings || source) lines.push(`   ${[ratings, source].filter(Boolean).join(' · ')}`);
   });
   /** @type {Map<DropReason, number>} */
   const counts = new Map();

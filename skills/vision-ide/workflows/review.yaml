@@ -1,0 +1,8 @@
+id: review
+when: "the user asks for a review or what is missing, before the project is shown to others, or after a big change"
+steps:
+  - {id: lint, do: builtin/lint}
+  - {id: fit, do: builtin/fit}
+  - {id: research, do: builtin/research, applies_if: {stale_note_behind_a_decision: true}}
+  - {id: concerns, do: builtin/concern-check, moment: review}
+  - {id: report, do: builtin/report}

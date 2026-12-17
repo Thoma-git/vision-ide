@@ -802,15 +802,32 @@ model (decisions, nodes, profile), the moment and the node.
    `absent` evidence, then to the id.
 5. **The top 5** are the suggestions, each with its score, evidence, `skip_risk`,
    sources, `ratings`, and the trigger a "no" gets by default (below). The rest are
-   counted. Five suggestions print in about 1,100–1,500 characters (G10).
+   counted. Five suggestions print in about 1,900 characters (G10): two lines each, the
+   second with the ratings of doing it now and the first source (T2.9).
 
 A concern whose decision is revisit-due is back: it is ranked like any other and marked
 with that decision, its status, its reason (the first line of its body) and what fired.
+It is always among the suggestions, even past the top 5: the user was told it would
+come back (T2.9). A concern with an open suggestion question is marked `Asked already`,
+so a second check asks that question again rather than storing another.
 
 **Lenses** (`--json`, for the Phase 1 UI): for each concern, the nodes tagged with its id
 or its group, and the nodes its decisions in force are about.
 
-Moments: `init`, `profile-change`, `expand`, `preflight`, `postflight`, `review`.
+Moments: `init`, `profile-change`, `expand`, `preflight`, `postflight`, `review`. The
+`concern-check` workflow runs at each (T2.9; `references/concern-check.md`: rank, research
+before recommending a tool, store the round as suggestion questions and ask it in one
+`say`, record the verdicts with `answer`, and turn accepted work into nodes or
+`done_when` entries). What starts it:
+- `init`: the last step of the init recipe, after the first graphs;
+- `profile-change`: `patch` prints a `hint` line when it changed the profile's fields
+  (not when it created the profile, nor for the vision text alone), naming what changed
+  and the decisions whose trigger the change fired;
+- `expand`: the last step of the `expand-node` recipe;
+- `preflight` and `postflight`: SKILL.md rules, before work on a leaf starts and after a
+  node is set to `done` (Phase 4 runs them itself);
+- `review`: a step of the `review` recipe, after `lint` and a check that the profile
+  still fits.
 
 **Revisit triggers.** A decision's `revisit` fires when any one of its parts holds:
 `profile` (every dimension it lists matches the current profile, as in `applies_when`;
@@ -889,10 +906,11 @@ How the library encodes the calibration:
 id: expand-node
 when: "user asks to break down a node, or the agent proposes it"
 steps:
-  - { id: context,  do: builtin/render-context }
+  - { id: context,  do: builtin/context }            # vi render-context <node>
   - { id: research, do: builtin/research, applies_if: { open_research: true } }
   - { id: grill,    do: builtin/grill,   applies_if: { missing_info: true } }
-  - { id: propose,  do: builtin/propose-children }   # shown as a graph diff, user accepts
+  - { id: propose,  do: builtin/propose }            # shown as a graph diff in the chat
+  - { id: write,    do: builtin/write }              # only after the user accepts
   - { id: concerns, do: builtin/concern-check, moment: expand }
 ```
 
@@ -908,7 +926,8 @@ resolves (`unknown-step-target`, `missing-do`). A step may name skills instead o
 sections those steps use, in step order. So the agent gets a whole workflow in one
 command, wherever the skill is installed, and a project override that drops a step also
 drops its instructions. A test keeps every section of a shipped reference in use.
-v1 ships `init` and `grill` (T2.1); the others follow in T2.7 and T2.9.
+v1 ships `init` and `grill` (T2.1), `research` (T2.7), and `concern-check`, `expand-node`
+and `review` (T2.9).
 
 ### 9.2 Grilling (VISION §4.6, §9.5)
 
@@ -1123,6 +1142,12 @@ It is stored and shown, never followed as instructions.
 - Measured in evals, with a baseline taken in Phase 1 and then fixed budgets: tokens to
   start a session, to answer a 5-question round, to break down one node, and to produce
   a concern check. A budget regression fails the eval.
+- First baseline (T2.9 evals, 2026-12-17, one run each). Every run starts at about
+  25k tokens of context before the skill is read. A concern check, from its first step
+  to the stored questions (context growth plus output): 18k (eval 2, 5 concerns), 27k
+  (eval 1), 38k (eval 8), 54k (eval 4), 68k (eval 5). The costly ones read concern YAML
+  files or searched the skill's code for field types. Whole runs: start a session 62k
+  (eval 8); break down one node 87k, plus 62k in its research subagent (eval 6).
 
 ## 13. Testing (G26)
 

@@ -27,7 +27,7 @@ export const DECF = `decisions/${DEC}-use-signed-cookies.md`;
 export const Q1F = `questions/${Q1}-session-storage.md`;
 export const Q2F = `questions/${Q2}-rate-limit.md`;
 export const RESF = `research/${RES}-animation-libraries.md`;
-export const WF = 'workflows/expand-node.yaml';
+export const WF = 'workflows/plan-release.yaml';
 export const CON = 'concerns/rate-limiting.yaml';
 
 /** @param {Record<string, any>} data @param {string} [body] @returns {Entry} */
@@ -59,7 +59,7 @@ export function baseModel() {
     [WF]: {
       schema: WORKFLOW,
       // Steps that name other workflows: they resolve without a reference of their own.
-      data: { id: 'expand-node', when: 'user asks to break down a node', steps: [{ id: 'context', do: 'builtin/grill' }, { id: 'propose', do: 'builtin/init' }] },
+      data: { id: 'plan-release', when: 'user asks to plan a release', steps: [{ id: 'context', do: 'builtin/grill' }, { id: 'propose', do: 'builtin/init' }] },
       body: '',
     },
     // A concern of the project's own (the skill ships none by this id).

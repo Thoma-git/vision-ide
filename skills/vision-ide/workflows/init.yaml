@@ -4,3 +4,4 @@ steps:
   - {id: understand, do: builtin/understand, applies_if: {what_is_built_unknown: true}}
   - {id: profile, do: builtin/profile}
   - {id: first-graphs, do: builtin/first-graphs}
+  - {id: concerns, do: builtin/concern-check, moment: init}
