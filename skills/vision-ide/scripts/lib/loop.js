@@ -1,0 +1,100 @@
+// @ts-check
+/**
+ * The agent loop, client side (design §6.3): the wake line `listen` prints, the text
+ * `pending` prints, and a small client for the server's event stream.
+ */
+import { request } from 'node:http';
+
+/** @typedef {import('./server/events.js').StoredEvent} StoredEvent */
+/** @typedef {{ seq: number, type: string, node?: string }} EventRef */
+
+/** @param {EventRef[]} events @returns {string} e.g. "chat, answer×2" */
+function countTypes(events) {
+  /** @type {Map<string, number>} */
+  const counts = new Map();
+  for (const e of events) counts.set(e.type, (counts.get(e.type) ?? 0) + 1);
+  return [...counts].map(([type, n]) => (n > 1 ? `${type}×${n}` : type)).join(', ');
+}
+
+/**
+ * The one line `listen` prints per batch: it becomes the agent's wake-up notification.
+ * @param {EventRef[]} events  waking events
+ * @returns {string}
+ */
+export function wakeLine(events) {
+  return `vision-ide: ${events.length} new (${countTypes(events)}) → run: vision-ide pending`;
+}
+
+/**
+ * Compact text for `pending`: one line per waking event, one summary line for the rest.
+ * @param {StoredEvent[]} events  everything after `handled`
+ * @param {number} handled
+ * @returns {string}
+ */
+export function formatPending(events, handled) {
+  if (!events.length) return `nothing pending (handled up to #${handled})\n`;
+  const lines = events.filter((e) => e.wake).map(describe);
+  const quiet = events.filter((e) => !e.wake);
+  if (quiet.length) lines.push(`since last wake: ${countTypes(quiet)}`);
+  lines.push(`when handled: vision-ide ack ${events[events.length - 1].seq}`);
+  return `${lines.join('\n')}\n`;
+}
+
+/** @param {StoredEvent} e @returns {string} */
+function describe(e) {
+  const at = e.node ? ` @${e.node}` : '';
+  const p = e.payload ?? {};
+  if (e.type === 'chat') return `#${e.seq} chat${at}: ${JSON.stringify(p.text)}`;
+  if (e.type === 'answer') {
+    const note = typeof p.note === 'string' && p.note ? ` (note: ${JSON.stringify(p.note)})` : '';
+    return `#${e.seq} answer ${String(p.question ?? '?')} → ${String(p.option ?? '(free text)')}${note}`;
+  }
+  return `#${e.seq} ${e.type}${at}${Object.keys(p).length ? ` ${JSON.stringify(p)}` : ''}`;
+}
+
+/**
+ * Follow the server's event stream until it ends (server stopped, connection lost, or
+ * 60 s of silence: the server sends a heartbeat every 25 s).
+ * @param {{ port: number, token: string }} info
+ * @param {string | null} client  `listen` marks this connection as the agent's listener
+ * @param {(event: string, data: any) => void} onFrame
+ * @returns {Promise<void>}
+ */
+export function followStream(info, client, onFrame) {
+  return new Promise((resolve) => {
+    const req = request({
+      host: '127.0.0.1',
+      port: info.port,
+      path: `/api/stream${client ? `?client=${client}` : ''}`,
+      agent: false,
+      headers: { authorization: `Bearer ${info.token}` },
+    }, (res) => {
+      if (res.statusCode !== 200) {
+        res.resume();
+        resolve();
+        return;
+      }
+      let buffer = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk) => {
+        buffer += chunk;
+        for (let i = buffer.indexOf('\n\n'); i >= 0; i = buffer.indexOf('\n\n')) {
+          const raw = buffer.slice(0, i);
+          buffer = buffer.slice(i + 2);
+          const event = /^event: (.+)$/m.exec(raw)?.[1];
+          const data = /^data: (.+)$/m.exec(raw)?.[1];
+          if (!event) continue;
+          try {
+            onFrame(event, data === undefined ? null : JSON.parse(data));
+          } catch {
+            // a frame we can't read: skip it
+          }
+        }
+      });
+      res.on('close', () => resolve());
+    });
+    req.setTimeout(60_000, () => req.destroy());
+    req.on('error', () => resolve());
+    req.end();
+  });
+}

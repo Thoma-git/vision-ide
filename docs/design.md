@@ -275,8 +275,8 @@ The logic for roll-up, frontier, critical path, edge lifting and chains lives in
 | `server.log` | server | the background server's output, from its last start |
 | `serve.lock` | serve | makes two `serve` commands started at once share one server |
 | `events.jsonl` | server | every UI event (§6) |
-| `agent.json` | server | `handled` seq, listener connected, status, last heartbeat |
-| `chat.jsonl` | server | user messages and `say` posts |
+| `agent.json` | server (`ack` when no server runs) | `handled` seq, listener count, the status `say --status` declared, the "needs you" banner, the derived status, when it last changed (§6.4) |
+| `chat.jsonl` | server | `{ts, from: user\|agent, node?, text}` per line: user messages and `say` posts |
 | `exec.json` | server/CLI | claims, in-progress/review, worktree, session id, live cost (G14) |
 | `approvals.json` | server | approved command hashes (G21) |
 | `pending-summary.json` | server | mechanical changes since the last wake (G24) |
@@ -547,25 +547,42 @@ Mechanical events are added to `pending-summary.json` and reported at the next w
 
 ### 6.3 The commands the loop uses
 
-- `vi listen`: a long-lived client for the Monitor. It connects to the server's SSE
-  stream, so the server knows a listener is present. For each waking batch (debounced
-  ~500 ms) it prints exactly one line, e.g.
+`pending`, `ack` and `wait` read `runtime/` directly, so they work while the server is
+down; `listen`, `say` and `notify` need it.
+
+- `vi listen`: a long-lived client for the Monitor. It follows the server's SSE stream as
+  the agent's listener (`?client=listen`), so the server knows someone is listening. For
+  each batch of waking events (debounced 500 ms, never held longer than 2 s) it prints
+  exactly one line, e.g.
   `vision-ide: 3 new (chat, answer×2) → run: vi pending`.
-  It prints nothing else, and it reconnects quietly when the connection drops.
+  It prints nothing else. When the connection drops it retries every second, reading
+  `server.json` again, so it finds a restarted server on its new port. On connect, the
+  server's `hello` lists the waking events not yet acknowledged and `listen` announces
+  them once: after a crash, a restart or `/clear`, nothing is lost and nothing is repeated.
 - `vi pending`: compact text for everything after `handled`, plus the mechanical summary:
   ```
   #43 chat @backend-auth: "can we use passkeys instead?"
   #44 answer q-20261217-x2pd → A (note: "we already run it") ⇒ d-20261217-k3f9
   since last wake: moved threat-model under backend-auth; declined e2e-tests (d-20261217-7qma)
+  when handled: vi ack 45
   ```
-  `--json` gives the full objects.
-- `vi ack <seq>`: sets `handled`, and the server switches the agent status to waiting.
-- `vi say [--status working|waiting] [--node id] <text | --file f>`: posts markdown to
-  the chat and status bar. The page renders it with a small HTML-escaping markdown
-  renderer and never inserts agent text as raw HTML.
-- `vi wait --after <seq> --timeout <s>`: for hosts without a Monitor (later; G1).
-- `vi notify --hook`: called by the `Notification` hook. It reads the hook JSON on stdin,
-  posts a banner to the server, and exits 0 within ~1 s even when the server is down.
+  With nothing new: `nothing pending (handled up to #45)`. `--json` gives the full
+  objects. (Phase 0 T0.7 summarizes mechanical events by type, e.g. `node-move×2`; the
+  `⇒ decision` links and the summary text above come with `pending-summary.json` in T0.8.)
+- `vi ack <seq>`: sets `handled` (it never goes back, and `seq` can't pass the last
+  event). It clears a declared status and the banner, so the agent shows as waiting.
+- `vi say [--status working|waiting] [--node id] [--file f] [text…]`: posts markdown (at
+  most 20,000 characters) to the chat. The page renders it with a small HTML-escaping
+  markdown renderer and never inserts agent text as raw HTML. Exits 1 when no server runs.
+- `vi wait [--after seq] [--timeout s]`: for hosts without a Monitor (G1 makes this
+  secondary). It blocks until a waking event after `seq` (default: `handled`) and prints
+  the same line `listen` would, or `nothing new after #N in S s` after the timeout
+  (default 110 s, under a 2-minute tool limit).
+- `vi notify --hook`: called by the `Notification` hook. It reads the hook JSON on stdin
+  (the project from its `cwd`), posts the message as a banner (at most 500 characters),
+  prints nothing and exits 0 within ~1 s, even when the server is down or stdin stays
+  open. `vi notify <message>` is the manual form. It only shows a banner: it never answers
+  a prompt (G19).
 
 ### 6.4 The host loop (what SKILL.md tells the agent)
 
@@ -577,9 +594,33 @@ Mechanical events are added to `pending-summary.json` and reported at the next w
    It reuses the server, re-arms the Monitor, and `pending` replays anything not yet
    acknowledged.
 
-Agent status shown in the UI: **offline** (no listener connected; the page is a
-read-only viewer and sends queue), **waiting**, **working** (a wake line was printed and
-no `ack` has come yet), **needs you in the terminal** (a Notification hook fired, G19).
+Agent status shown in the UI, first match wins:
+
+1. **needs you in the terminal**: a Notification hook fired (G19); cleared by the next
+   `say` or `ack`.
+2. **offline**: no listener connected; the page is a read-only viewer and sends queue.
+3. **working**: a waking event came after `handled` (the wake line went out and no `ack`
+   yet), or the agent said `say --status working`.
+4. **waiting**: otherwise.
+
+`vi status` prints it under the server line, e.g.
+`agent: working (listening; handled up to #44; 1 not yet acknowledged)`.
+
+### 6.5 Server API
+
+Every route needs the token (cookie from the page, `Authorization: Bearer` from the CLI)
+and passes the checks in §11.
+
+| Route | Body → answer |
+|---|---|
+| `GET /api/health` | `{ok, pid, version}` |
+| `GET /api/state` | the whole model |
+| `GET /api/stream` | SSE. Frames: `hello` `{version, seq, agent, pending}`; `state` `{version}` (files changed); `events` `{seq, events: [{seq, type, wake, node}]}`; `chat` `[{seq?, ts, from, node?, text}]`; `agent` (the status snapshot). A comment line every 25 s keeps it open |
+| `POST /api/events` | `[{type, node?, payload, batch?}]` (§6.1) → `{ok, seqs}` |
+| `GET /api/agent` | `{status, handled, listeners, declared, banner, updated}` |
+| `POST /api/agent/ack` | `{seq}` → `{ok, …status snapshot}` |
+| `POST /api/agent/say` | `{text, node?, status?}` → `{ok, status}` |
+| `POST /api/agent/notify` | `{message}` → `{ok, status}` |
 
 ## 7. CLI summary
 
@@ -587,7 +628,7 @@ no `ack` has come yet), **needs you in the terminal** (a Notification hook fired
 |---|---|---|
 | `init` | 0/1 | create `.vision-ide/`, `.gitignore`/`.gitattributes` lines, README pointer; offer the CLAUDE.md line (G16) |
 | `serve [--no-open]`, `stop`, `status [--json]` | 0 | detached server lifecycle (G18). `serve` reuses a live server of the same skill version, replaces one of another version, and opens the browser only when it starts a new one |
-| `listen`, `pending`, `ack`, `say`, `wait`, `notify` | 0 | agent loop (§6) |
+| `listen`, `pending [--json]`, `ack <seq>`, `say`, `wait`, `notify --hook` | 0 | agent loop (§6.3); `status` also shows the agent status (§6.4) |
 | `patch`, `validate` | 0 | the write path (§5) |
 | `lint`, `archive` | 0 | staleness report; move a done leaf's ephemeral material to `archive/` |
 | `concerns [--moment m] [--node id] [--json]` | 2 | evaluate and rank concerns (§8) |

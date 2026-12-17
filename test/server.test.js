@@ -5,117 +5,15 @@
 // the port; editing a node file pushes an SSE update within 1 s (design §6, §11).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { request } from 'node:http';
 import { connect } from 'node:net';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { startServer } from '../skills/vision-ide/scripts/lib/server/app.js';
 import { makeVisionDir } from './helpers.js';
 import { AUTH, baseModel, toFiles } from './model.js';
+import { bearer, cli, http, openStream, post, serve, serverInfo } from './server-helpers.js';
 
 /** @typedef {import('../skills/vision-ide/scripts/lib/server/runtime.js').ServerInfo} ServerInfo */
-/** @typedef {{ status: number, headers: import('node:http').IncomingHttpHeaders, text: string }} Reply */
-
-const CLI = fileURLToPath(new URL('../skills/vision-ide/scripts/vision-ide.mjs', import.meta.url));
-
-/** @param {string[]} args */
-const cli = (...args) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8' });
-
-/** @param {string} visionDir @returns {ServerInfo} */
-const serverInfo = (visionDir) => JSON.parse(readFileSync(join(visionDir, 'runtime', 'server.json'), 'utf8'));
-
-/**
- * A project with a running server; the server is killed when the test ends.
- * @param {import('node:test').TestContext} t
- */
-function serve(t) {
-  const visionDir = makeVisionDir(t, toFiles(baseModel()));
-  const root = dirname(visionDir);
-  const r = cli('serve', '--no-open', '--dir', root);
-  assert.equal(r.status, 0, r.stdout + r.stderr);
-  const info = serverInfo(visionDir);
-  t.after(() => {
-    try {
-      process.kill(info.pid, 'SIGKILL');
-    } catch {
-      // already stopped
-    }
-  });
-  return { visionDir, root, info, stdout: r.stdout };
-}
-
-/**
- * @param {ServerInfo} info
- * @param {{ method?: string, path?: string, headers?: Record<string, string>, body?: string }} [options]
- * @returns {Promise<Reply>}
- */
-function http(info, { method = 'GET', path = '/', headers = {}, body } = {}) {
-  return new Promise((resolve, reject) => {
-    const req = request({ host: '127.0.0.1', port: info.port, method, path, headers: { host: `127.0.0.1:${info.port}`, ...headers } }, (res) => {
-      let text = '';
-      res.setEncoding('utf8');
-      res.on('data', (d) => { text += d; });
-      res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers, text }));
-    });
-    req.on('error', reject);
-    req.end(body);
-  });
-}
-
-/** @param {ServerInfo} info */
-const bearer = (info) => ({ authorization: `Bearer ${info.token}` });
-/** @param {ServerInfo} info @param {unknown} events */
-const post = (info, events) => http(info, {
-  method: 'POST', path: '/api/events', headers: { ...bearer(info), 'content-type': 'application/json' }, body: JSON.stringify(events),
-});
-
-/**
- * Listen to /api/stream.
- * @param {{ port: number, token: string }} info
- */
-function openStream(info) {
-  /** @type {{ event: string, data: any, at: number }[]} */
-  const frames = [];
-  return new Promise((resolve, reject) => {
-    const req = request({ host: '127.0.0.1', port: info.port, path: '/api/stream', headers: { host: `127.0.0.1:${info.port}`, authorization: `Bearer ${info.token}` } }, (res) => {
-      let buffer = '';
-      res.setEncoding('utf8');
-      res.on('data', (chunk) => {
-        buffer += chunk;
-        for (let i = buffer.indexOf('\n\n'); i >= 0; i = buffer.indexOf('\n\n')) {
-          const raw = buffer.slice(0, i);
-          buffer = buffer.slice(i + 2);
-          const event = /^event: (.+)$/m.exec(raw)?.[1];
-          const data = /^data: (.+)$/m.exec(raw)?.[1];
-          if (event) frames.push({ event, data: data === undefined ? null : JSON.parse(data), at: Date.now() });
-        }
-      });
-      resolve({
-        frames,
-        /**
-         * The first frame of this type from index `from` on, or null after `timeoutMs`.
-         * @param {string} event @param {number} timeoutMs @param {number} [from]
-         * @returns {Promise<{ event: string, data: any, at: number } | null>}
-         */
-        next: (event, timeoutMs, from = 0) => new Promise((done) => {
-          const deadline = Date.now() + timeoutMs;
-          const timer = setInterval(() => {
-            const hit = frames.slice(from).find((f) => f.event === event);
-            if (hit || Date.now() > deadline) {
-              clearInterval(timer);
-              done(hit ?? null);
-            }
-          }, 5);
-        }),
-        close: () => req.destroy(),
-      });
-    });
-    req.on('error', reject);
-    req.end();
-  });
-}
 
 // ---- lifecycle --------------------------------------------------------------------------
 
@@ -130,7 +28,7 @@ test('serve starts a background server; a second serve returns the same URL', (t
   assert.equal(again.status, 0);
   assert.equal(again.stdout, `vision-ide server already running: ${url}\n`);
   assert.equal(serverInfo(visionDir).pid, info.pid, 'the same server');
-  assert.equal(cli('status', '--dir', root).stdout, `server: running at ${url} (pid ${info.pid}, since ${info.started})\n`);
+  assert.equal(cli('status', '--dir', root).stdout, `server: running at ${url} (pid ${info.pid}, since ${info.started})\nagent: offline (no listener; handled up to #0)\n`);
 });
 
 test('stop removes server.json and frees the port', async (t) => {
@@ -145,7 +43,7 @@ test('stop removes server.json and frees the port', async (t) => {
   });
   assert.ok(refused, 'nothing listens on the port any more');
   assert.equal(cli('stop', '--dir', root).stdout, 'vision-ide server was not running\n');
-  assert.equal(cli('status', '--dir', root).stdout, 'server: not running (start it with vision-ide serve)\n');
+  assert.equal(cli('status', '--dir', root).stdout, 'server: not running (start it with vision-ide serve)\nagent: offline (no listener; handled up to #0)\n');
 });
 
 test('a server.json whose pid is not our server is never signalled, and is replaced', (t) => {
@@ -268,7 +166,8 @@ test('editing a node file pushes an SSE state update within 1 s; runtime files d
   const stream = await openStream(info);
   t.after(() => stream.close());
   const hello = await stream.next('hello', 2000);
-  assert.deepEqual(hello?.data, { version: 1, seq: 0 });
+  assert.equal(hello?.data.version, 1);
+  assert.equal(hello?.data.seq, 0);
 
   // Writing an event changes runtime/ only: an `events` frame, but no `state` frame.
   const from = stream.frames.length;

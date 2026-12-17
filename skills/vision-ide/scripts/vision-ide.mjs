@@ -37,12 +37,30 @@ export const COMMANDS = Object.freeze([
     name: 'status', args: '[--json] [--dir path]', summary: 'show server and agent status', task: 'T0.6',
     run: async (argv) => (await import('./commands/status.js')).run(argv),
   },
-  { name: 'listen', args: '', summary: 'Monitor command: one line per batch of user sends', task: 'T0.7' },
-  { name: 'pending', args: '[--json]', summary: 'print user events not yet acknowledged', task: 'T0.7' },
-  { name: 'ack', args: '<seq>', summary: 'acknowledge events up to <seq>', task: 'T0.7' },
-  { name: 'say', args: '[--node id] [--status s] <text>', summary: 'post a message to the page', task: 'T0.7' },
-  { name: 'wait', args: '--after <seq> [--timeout s]', summary: 'block until new events (hosts without a Monitor)', task: 'T0.7' },
-  { name: 'notify', args: '--hook', summary: 'show a Notification hook as a banner in the page', task: 'T0.7' },
+  {
+    name: 'listen', args: '[--dir path]', summary: 'Monitor command: one line per batch of user sends', task: 'T0.7',
+    run: async (argv) => (await import('./commands/listen.js')).run(argv),
+  },
+  {
+    name: 'pending', args: '[--json] [--dir path]', summary: 'print user events not yet acknowledged', task: 'T0.7',
+    run: async (argv) => (await import('./commands/pending.js')).run(argv),
+  },
+  {
+    name: 'ack', args: '<seq> [--dir path]', summary: 'acknowledge events up to <seq>', task: 'T0.7',
+    run: async (argv) => (await import('./commands/ack.js')).run(argv),
+  },
+  {
+    name: 'say', args: '[--status s] [--node id] [--file f] <text>', summary: 'post a message to the page', task: 'T0.7',
+    run: async (argv) => (await import('./commands/say.js')).run(argv),
+  },
+  {
+    name: 'wait', args: '[--after seq] [--timeout s]', summary: 'block until new events (hosts without a Monitor)', task: 'T0.7',
+    run: async (argv) => (await import('./commands/wait.js')).run(argv),
+  },
+  {
+    name: 'notify', args: '--hook | <message>', summary: 'show a Notification hook as a banner in the page', task: 'T0.7',
+    run: async (argv) => (await import('./commands/notify.js')).run(argv),
+  },
   {
     name: 'patch', args: '[--check] [--json] [--file f] [--dir path]', summary: 'apply a validated change to .vision-ide/ (JSON on stdin)', task: 'T0.4',
     run: async (argv) => (await import('./commands/patch.js')).run(argv),

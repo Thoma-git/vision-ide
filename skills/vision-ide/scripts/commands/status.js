@@ -1,11 +1,13 @@
 // @ts-check
 /**
- * `vision-ide status [--json] [--dir path]`: is this checkout's server running, and where.
- * The agent's status (listening, working) joins in T0.7.
+ * `vision-ide status [--json] [--dir path]`: is this checkout's server running, where,
+ * and what the agent is doing (design §6.4): offline, waiting, working or needs-you.
  */
 import { parseArgs } from 'node:util';
 import { findProject } from '../lib/project.js';
-import { liveServer } from '../lib/server/runtime.js';
+import { readAgent } from '../lib/server/agent.js';
+import { readEvents } from '../lib/server/events.js';
+import { apiRequest, liveServer } from '../lib/server/runtime.js';
 
 /**
  * @param {string[]} argv
@@ -19,11 +21,22 @@ export async function run(argv) {
     return 1;
   }
   const info = await liveServer(project.visionDir);
+  const agent = info ? (await apiRequest(info, 'GET', '/api/agent')).json ?? readAgent(project.visionDir) : { ...readAgent(project.visionDir), status: 'offline', listeners: 0 };
+  const unacknowledged = readEvents(project.visionDir, agent.handled).length;
+
   if (values.json) {
     const server = info ? { running: true, url: info.url, pid: info.pid, port: info.port, started: info.started, version: info.version } : { running: false };
-    process.stdout.write(`${JSON.stringify({ server })}\n`);
-  } else {
-    process.stdout.write(info ? `server: running at ${info.url} (pid ${info.pid}, since ${info.started})\n` : 'server: not running (start it with vision-ide serve)\n');
+    process.stdout.write(`${JSON.stringify({ server, agent: { ...agent, unacknowledged } })}\n`);
+    return 0;
   }
+  const lines = [info ? `server: running at ${info.url} (pid ${info.pid}, since ${info.started})` : 'server: not running (start it with vision-ide serve)'];
+  const details = [
+    agent.listeners ? 'listening' : 'no listener',
+    `handled up to #${agent.handled}`,
+    ...(unacknowledged ? [`${unacknowledged} not yet acknowledged`] : []),
+    ...(agent.banner ? [`banner: ${JSON.stringify(agent.banner.message)}`] : []),
+  ];
+  lines.push(`agent: ${agent.status} (${details.join('; ')})`);
+  process.stdout.write(`${lines.join('\n')}\n`);
   return 0;
 }

@@ -8,7 +8,7 @@
  * server does *first* for some types (mark a question answered, apply a mechanical edit)
  * comes with T0.8.
  */
-import { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, readSync } from 'node:fs';
+import { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, readFileSync, readSync } from 'node:fs';
 import { join } from 'node:path';
 import { RUNTIME_DIR } from '../lock.js';
 
@@ -87,6 +87,11 @@ export class EventLog {
     if (chat.length) appendFileSync(this.chatPath, chat.map((c) => `${JSON.stringify(c)}\n`).join(''));
     return stored;
   }
+
+  /** A chat message from the agent (`say`). @param {Record<string, unknown>} entry */
+  appendChat(entry) {
+    appendFileSync(this.chatPath, `${JSON.stringify(entry)}\n`);
+  }
 }
 
 /**
@@ -120,4 +125,33 @@ function lastSeq(path) {
   } finally {
     closeSync(fd);
   }
+}
+
+/**
+ * Events after a seq number, read from runtime/events.jsonl. Used by the server at start
+ * and by `pending` and `wait`, which work without a running server. Broken lines are
+ * skipped (a line being written right now, for instance).
+ * @param {string} visionDir
+ * @param {number} [after]
+ * @returns {StoredEvent[]}
+ */
+export function readEvents(visionDir, after = 0) {
+  let text;
+  try {
+    text = readFileSync(join(visionDir, ...EVENTS_FILE.split('/')), 'utf8');
+  } catch {
+    return [];
+  }
+  /** @type {StoredEvent[]} */
+  const out = [];
+  for (const line of text.split('\n')) {
+    if (!line.trim()) continue;
+    try {
+      const e = JSON.parse(line);
+      if (Number.isInteger(e.seq) && e.seq > after) out.push(e);
+    } catch {
+      // skip
+    }
+  }
+  return out;
 }

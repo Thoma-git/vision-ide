@@ -1,0 +1,44 @@
+// @ts-check
+/**
+ * `vision-ide say [--status working|waiting] [--node id] [--file f] [text…]`: post a
+ * markdown message to the page's chat (design §6.3). The page renders it as text, never
+ * as raw HTML. `--status` also sets the agent status shown in the page.
+ */
+import { readFileSync } from 'node:fs';
+import { parseArgs } from 'node:util';
+import { findProject } from '../lib/project.js';
+import { apiRequest, liveServer } from '../lib/server/runtime.js';
+
+/**
+ * @param {string[]} argv
+ * @returns {Promise<number>}
+ */
+export async function run(argv) {
+  const { values, positionals } = parseArgs({
+    args: argv,
+    options: { status: { type: 'string' }, node: { type: 'string' }, file: { type: 'string' }, dir: { type: 'string' } },
+    allowPositionals: true,
+    strict: true,
+  });
+  /** @param {string} message */
+  const fail = (message) => {
+    process.stderr.write(`vision-ide say: ${message}\n`);
+    return 1;
+  };
+  if (values.status !== undefined && values.status !== 'working' && values.status !== 'waiting') return fail('--status is working or waiting');
+  let text;
+  try {
+    text = values.file !== undefined ? readFileSync(values.file, 'utf8') : positionals.join(' ');
+  } catch (err) {
+    return fail(`can't read ${values.file}: ${/** @type {Error} */ (err).message}`);
+  }
+  if (!text.trim()) return fail('nothing to say: give the text, or --file <path>');
+  const project = findProject(values.dir ?? process.cwd());
+  if (!project) return fail('no .vision-ide/ folder here or above (run init first)');
+  const info = await liveServer(project.visionDir);
+  if (!info) return fail('the server is not running (start it with vision-ide serve)');
+  const { status, json } = await apiRequest(info, 'POST', '/api/agent/say', { body: { text, node: values.node, status: values.status } });
+  if (status !== 200) return fail(json?.error ?? `the server answered ${status}`);
+  process.stdout.write('posted to the page\n');
+  return 0;
+}

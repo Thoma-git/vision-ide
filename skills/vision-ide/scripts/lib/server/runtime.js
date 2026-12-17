@@ -84,6 +84,7 @@ export function apiRequest(info, method, path, { body, timeoutMs = 2000 } = {}) 
     const req = request({
       host: '127.0.0.1',
       port: info.port,
+      agent: false, // one connection per request: a CLI command exits right after
       method,
       path,
       timeout: timeoutMs,

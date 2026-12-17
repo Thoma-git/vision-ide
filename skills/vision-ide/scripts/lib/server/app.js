@@ -7,8 +7,13 @@
  *   GET  /             the page (assets/ui/index.html); /ui/*, /shared/*, /vendor/* assets
  *   GET  /api/health   {ok, pid, version}; clients use it to tell our server from a reused pid
  *   GET  /api/state    the whole model as JSON
- *   GET  /api/stream   server-sent events: hello, state (files changed), events, chat
+ *   GET  /api/stream   server-sent events: hello, state (files changed), events, chat,
+ *                      agent; `?client=listen` marks the connection as the agent's listener
  *   POST /api/events   events from the page, appended to runtime/events.jsonl
+ *   GET  /api/agent    the agent's status (lib/server/agent.js)
+ *   POST /api/agent/ack     {seq}: events up to seq are handled
+ *   POST /api/agent/say     {text, node?, status?}: a chat message from the agent
+ *   POST /api/agent/notify  {message}: a Notification hook fired ("needs you" banner)
  *
  * Every request must:
  *   - carry Host 127.0.0.1:<port> or localhost:<port> (blocks DNS rebinding) → else 403;
@@ -24,10 +29,12 @@ import { basename, dirname, extname, join, sep } from 'node:path';
 import { buildIndex } from '../index.js';
 import { validateIndex } from '../validate.js';
 import { SKILL_DIR, skillVersion } from '../version.js';
-import { checkEvents, EventLog } from './events.js';
+import { AgentState } from './agent.js';
+import { checkEvents, EventLog, readEvents } from './events.js';
 import { watchTree } from './watch.js';
 
 export const MAX_BODY = 1024 * 1024;
+export const MAX_SAY = 20_000;
 const CSP = [
   "default-src 'self'", "script-src 'self'", "worker-src 'self'", "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data:", "connect-src 'self'", "frame-src 'self'", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'self'",
@@ -69,6 +76,8 @@ const HEARTBEAT_MS = 25_000;
  */
 export async function startServer({ visionDir, token, port = 0, assetsDir = join(SKILL_DIR, 'assets'), pollWatch = false }) {
   const log = new EventLog(visionDir);
+  const agent = new AgentState(visionDir, 0);
+  for (const e of readEvents(visionDir, agent.handled)) if (e.wake) agent.woke(e.seq);
   const version = skillVersion();
   /** @type {Set<Res>} */
   const clients = new Set();
@@ -82,6 +91,10 @@ export async function startServer({ visionDir, token, port = 0, assetsDir = join
     const frame = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
     for (const res of clients) res.write(frame);
   };
+
+  const agentChanged = () => broadcast('agent', agent.snapshot());
+  /** Waking events the agent hasn't acknowledged: announced again to a new listener. */
+  const unhandledWaking = () => readEvents(visionDir, agent.handled).filter((e) => e.wake).map(({ seq, type, node }) => ({ seq, type, node }));
 
   const watcher = watchTree(visionDir, () => {
     stateVersion++;
@@ -141,29 +154,66 @@ export async function startServer({ visionDir, token, port = 0, assetsDir = join
       return res.end(stateCache);
     }
     if (route === 'GET /api/stream') {
+      const listener = url.searchParams.get('client') === 'listen';
       res.writeHead(200, { ...HEADERS, 'content-type': 'text/event-stream; charset=utf-8', connection: 'keep-alive' });
-      res.write(`event: hello\ndata: ${JSON.stringify({ version: stateVersion, seq: log.seq })}\n\n`);
       clients.add(res);
-      req.on('close', () => clients.delete(res));
+      if (listener) {
+        agent.listener(1);
+        agentChanged();
+      }
+      res.write(`event: hello\ndata: ${JSON.stringify({ version: stateVersion, seq: log.seq, agent: agent.snapshot(), pending: unhandledWaking() })}\n\n`);
+      req.on('close', () => {
+        clients.delete(res);
+        if (listener && !closing) {
+          agent.listener(-1);
+          agentChanged();
+        }
+      });
       return undefined;
     }
-    if (route === 'POST /api/events') {
-      if (!/^application\/json\b/.test(req.headers['content-type'] ?? '')) return text(res, 415, 'Send JSON (Content-Type: application/json).');
-      const body = await readBody(req);
-      if (body === null) return text(res, 413, `Too large: the limit is ${MAX_BODY} bytes.`);
-      let parsed;
-      try {
-        parsed = JSON.parse(body);
-      } catch {
-        return json(res, 400, { ok: false, error: 'the body is not valid JSON' });
+    if (route === 'GET /api/agent') return json(res, 200, agent.snapshot());
+    if (req.method === 'POST' && ['/api/events', '/api/agent/ack', '/api/agent/say', '/api/agent/notify'].includes(url.pathname)) {
+      const body = await readJson(req, res);
+      if (body === undefined) return undefined;
+      if (url.pathname === '/api/events') {
+        const checked = checkEvents(body.value);
+        if ('error' in checked) return json(res, 400, { ok: false, error: checked.error });
+        const stored = log.append(checked.events);
+        broadcast('events', { seq: log.seq, events: stored.map(({ seq, type, wake, node }) => ({ seq, type, wake, node })) });
+        const chat = stored.filter((e) => e.type === 'chat');
+        if (chat.length) broadcast('chat', chat.map((e) => ({ seq: e.seq, ts: e.ts, from: 'user', node: e.node, text: e.payload?.text })));
+        const waking = stored.filter((e) => e.wake);
+        if (waking.length) {
+          agent.woke(waking[waking.length - 1].seq);
+          agentChanged();
+        }
+        return json(res, 200, { ok: true, seqs: stored.map((e) => e.seq) });
       }
-      const checked = checkEvents(parsed);
-      if ('error' in checked) return json(res, 400, { ok: false, error: checked.error });
-      const stored = log.append(checked.events);
-      broadcast('events', { seq: log.seq, count: stored.length });
-      const chat = stored.filter((e) => e.type === 'chat');
-      if (chat.length) broadcast('chat', chat.map((e) => ({ seq: e.seq, ts: e.ts, from: 'user', node: e.node, text: e.payload?.text })));
-      return json(res, 200, { ok: true, seqs: stored.map((e) => e.seq) });
+      const v = /** @type {Record<string, unknown>} */ (body.value ?? {});
+      if (url.pathname === '/api/agent/ack') {
+        if (!Number.isInteger(v.seq) || Number(v.seq) < 0 || Number(v.seq) > log.seq) {
+          return json(res, 400, { ok: false, error: `seq must be a whole number from 0 to ${log.seq} (the last event)` });
+        }
+        agent.ack(Number(v.seq));
+        agentChanged();
+        return json(res, 200, { ok: true, ...agent.snapshot() });
+      }
+      if (url.pathname === '/api/agent/say') {
+        if (typeof v.text !== 'string' || !v.text.trim()) return json(res, 400, { ok: false, error: 'say needs text' });
+        if (v.text.length > MAX_SAY) return json(res, 400, { ok: false, error: `the text is longer than ${MAX_SAY} characters; put details in a node body or a file` });
+        if (v.node !== undefined && typeof v.node !== 'string') return json(res, 400, { ok: false, error: '"node" must be a node id' });
+        if (v.status !== undefined && v.status !== 'working' && v.status !== 'waiting') return json(res, 400, { ok: false, error: 'status is working or waiting' });
+        const entry = { ts: new Date().toISOString(), from: 'agent', ...(v.node ? { node: v.node } : {}), text: v.text };
+        log.appendChat(entry);
+        broadcast('chat', [entry]);
+        agent.said(v.status === 'working' || v.status === 'waiting' ? v.status : undefined);
+        agentChanged();
+        return json(res, 200, { ok: true, status: agent.status });
+      }
+      if (typeof v.message !== 'string' || !v.message.trim()) return json(res, 400, { ok: false, error: 'notify needs a message' });
+      agent.notify(v.message.slice(0, 500));
+      agentChanged();
+      return json(res, 200, { ok: true, status: agent.status });
     }
     if (req.method === 'GET' && url.pathname === '/') return serveFile(res, join(assetsDir, 'ui', 'index.html'));
     for (const [prefix, folder] of Object.entries(STATIC)) {
@@ -172,6 +222,30 @@ export async function startServer({ visionDir, token, port = 0, assetsDir = join
     return text(res, 404, 'Not found.');
   };
 
+  /**
+   * A JSON request body, or undefined after an error reply (415, 413 or 400).
+   * @param {Req} req @param {Res} res
+   * @returns {Promise<{ value: unknown } | undefined>}
+   */
+  const readJson = async (req, res) => {
+    if (!/^application\/json\b/.test(req.headers['content-type'] ?? '')) {
+      text(res, 415, 'Send JSON (Content-Type: application/json).');
+      return undefined;
+    }
+    const body = await readBody(req);
+    if (body === null) {
+      text(res, 413, `Too large: the limit is ${MAX_BODY} bytes.`);
+      return undefined;
+    }
+    try {
+      return { value: JSON.parse(body) };
+    } catch {
+      json(res, 400, { ok: false, error: 'the body is not valid JSON' });
+      return undefined;
+    }
+  };
+
+  let closing = false;
   const server = createServer((req, res) => {
     handle(req, res).catch((err) => {
       process.stderr.write(`vision-ide server: ${err instanceof Error ? err.stack : String(err)}\n`);
@@ -190,6 +264,9 @@ export async function startServer({ visionDir, token, port = 0, assetsDir = join
     port: actualPort,
     watchMode: watcher.mode,
     close: () => new Promise((resolve) => {
+      closing = true;
+      agent.listeners = 0;
+      agent.save();
       watcher.close();
       clearInterval(heartbeat);
       for (const res of clients) res.end();
