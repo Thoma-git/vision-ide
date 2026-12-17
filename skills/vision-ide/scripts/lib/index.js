@@ -7,13 +7,14 @@
  *   `node.md`. Children are ordered by folder name.
  * - Records: the `*.md` files directly in `decisions/`, `questions/` and `research/`.
  *   `archive/` is never read (design §4.1).
+ * - The profile (`project.md`) and the project's workflow overrides (`workflows/*.yaml`).
  *
  * The index never throws on bad content. Anything it can't make sense of becomes a
  * problem; validate (T0.3) reports problems together with its own checks.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseFrontmatterDoc } from './yaml-io.js';
+import { parseFrontmatterDoc, parseYamlFile } from './yaml-io.js';
 import { GRAPHS, RECORD_DIRS } from './schema.js';
 
 /** @typedef {'system'|'work'} Graph */
@@ -41,6 +42,13 @@ import { GRAPHS, RECORD_DIRS } from './schema.js';
  * @property {string} body
  */
 
+/**
+ * @typedef {object} IndexedDoc        project.md or a workflow file
+ * @property {string} file            relative to .vision-ide/
+ * @property {Record<string, unknown>} data
+ * @property {string} body            '' for plain YAML files
+ */
+
 /** @typedef {{ file: string, rule: string, message: string }} IndexProblem */
 
 /**
@@ -49,10 +57,14 @@ import { GRAPHS, RECORD_DIRS } from './schema.js';
  * @property {Map<string, IndexedNode>} nodes
  * @property {Record<Graph, string[]>} roots   top-level node ids per graph
  * @property {Map<string, IndexedRecord>} records
+ * @property {IndexedDoc | null} profile         project.md, if present and readable
+ * @property {IndexedDoc[]} workflows            workflows/*.yaml, by file name
  * @property {IndexProblem[]} problems
  */
 
 const NODE_FILE = 'node.md';
+export const PROFILE_FILE = 'project.md';
+export const WORKFLOWS_DIR = 'workflows';
 
 /** @param {string} path @returns {boolean} */
 const isDir = (path) => statSync(path).isDirectory();
@@ -61,15 +73,18 @@ const isDir = (path) => statSync(path).isDirectory();
 const entries = (dir) => readdirSync(dir).filter((e) => !e.startsWith('.')).sort();
 
 /**
- * Read a frontmatter file; on failure record a problem and return null.
+ * Read a frontmatter file (or, with `yaml`, a plain YAML file); on failure record a
+ * problem and return null.
  * @param {string} visionDir
  * @param {string} rel
  * @param {IndexProblem[]} problems
+ * @param {{ yaml?: boolean }} [options]
  * @returns {{ data: Record<string, unknown>, body: string } | null}
  */
-function readDoc(visionDir, rel, problems) {
+function readDoc(visionDir, rel, problems, { yaml = false } = {}) {
   try {
-    return parseFrontmatterDoc(readFileSync(join(visionDir, rel), 'utf8'));
+    const text = readFileSync(join(visionDir, rel), 'utf8');
+    return yaml ? { data: parseYamlFile(text), body: '' } : parseFrontmatterDoc(text);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     problems.push({ file: rel, rule: 'parse-error', message });
@@ -83,7 +98,21 @@ function readDoc(visionDir, rel, problems) {
  */
 export function buildIndex(visionDir) {
   /** @type {ProjectIndex} */
-  const index = { visionDir, nodes: new Map(), roots: { system: [], work: [] }, records: new Map(), problems: [] };
+  const index = {
+    visionDir, nodes: new Map(), roots: { system: [], work: [] }, records: new Map(), profile: null, workflows: [], problems: [],
+  };
+
+  if (existsSync(join(visionDir, PROFILE_FILE))) {
+    const doc = readDoc(visionDir, PROFILE_FILE, index.problems);
+    if (doc) index.profile = { file: PROFILE_FILE, ...doc };
+  }
+  if (existsSync(join(visionDir, WORKFLOWS_DIR))) {
+    for (const name of entries(join(visionDir, WORKFLOWS_DIR)).filter((n) => n.endsWith('.yaml'))) {
+      const file = `${WORKFLOWS_DIR}/${name}`;
+      const doc = readDoc(visionDir, file, index.problems, { yaml: true });
+      if (doc) index.workflows.push({ file, ...doc });
+    }
+  }
 
   for (const graph of GRAPHS) {
     if (existsSync(join(visionDir, graph))) walkGraph(index, graph, graph, null, 0);

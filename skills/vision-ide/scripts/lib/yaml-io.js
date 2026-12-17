@@ -43,7 +43,8 @@ export class FormatError extends Error {
    * @param {{ file?: string, line?: number }} [where]
    */
   constructor(message, { file, line } = {}) {
-    const at = [file, line].filter((x) => x !== undefined).join(':');
+    // "a.md:3: …" with a file; "line 3: …" without one (the caller reports the file).
+    const at = file ? [file, line].filter((x) => x !== undefined).join(':') : line !== undefined ? `line ${line}` : '';
     super(at ? `${at}: ${message}` : message);
     this.name = 'FormatError';
     this.file = file;

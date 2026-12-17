@@ -37,7 +37,10 @@ export const COMMANDS = Object.freeze([
   { name: 'wait', args: '--after <seq> [--timeout s]', summary: 'block until new events (hosts without a Monitor)', task: 'T0.7' },
   { name: 'notify', args: '--hook', summary: 'show a Notification hook as a banner in the page', task: 'T0.7' },
   { name: 'patch', args: '[--check] [--file f]', summary: 'apply a validated change to .vision-ide/', task: 'T0.4' },
-  { name: 'validate', args: '[--json]', summary: 'check .vision-ide/ against schemas and invariants', task: 'T0.3' },
+  {
+    name: 'validate', args: '[--json] [--dir path]', summary: 'check .vision-ide/ against schemas and invariants', task: 'T0.3',
+    run: async (argv) => (await import('./commands/validate.js')).run(argv),
+  },
   { name: 'lint', args: '[--json]', summary: 'report stale items', task: 'T0.5' },
   { name: 'archive', args: '<node-id>', summary: "move a done leaf's ephemeral files to archive/", task: 'T0.5' },
   { name: 'concerns', args: '[--moment m] [--node id] [--json]', summary: 'ranked, unhandled concerns with evidence', task: 'T2.4' },
@@ -96,7 +99,17 @@ export async function main(argv) {
     process.stderr.write(`vision-ide ${name}: not implemented yet (planned in task ${command.task}).\n`);
     return 2;
   }
-  return command.run(rest);
+  try {
+    return await command.run(rest);
+  } catch (err) {
+    // Bad options (from node:util parseArgs) are usage errors, not crashes.
+    const code = /** @type {{ code?: unknown }} */ (err).code;
+    if (typeof code === 'string' && code.startsWith('ERR_PARSE_ARGS')) {
+      process.stderr.write(`vision-ide ${name}: ${err instanceof Error ? err.message : String(err)}\nUsage: ${name} ${command.args}\n`);
+      return 1;
+    }
+    throw err;
+  }
 }
 
 // Run only when executed directly (also through a symlink), not when imported by tests.

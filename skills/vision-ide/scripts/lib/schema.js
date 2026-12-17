@@ -23,6 +23,8 @@
  * @property {'node-id'|'record-id'|'decision-id'|'question-id'|'research-id'} [format]
  * @property {number} [maxLength]            characters, for strings
  * @property {number} [maxItems]             for lists
+ * @property {number} [min]                  for integers
+ * @property {number} [max]                  for integers
  */
 
 /**
@@ -77,6 +79,8 @@ const blockList = (of, extra = {}) => ({ type: 'list', style: 'block', of, ...ex
 const flowMap = (fields) => ({ type: 'map', style: 'flow', ...(fields ? { fields } : {}) });
 /** @type {FieldSpec} */
 const int = { type: 'integer' };
+/** @type {FieldSpec} */
+const rating = { type: 'integer', min: 1, max: 5 };
 /** @type {FieldSpec} */
 const bool = { type: 'boolean' };
 /** @type {FieldSpec} */
@@ -155,10 +159,10 @@ export const DECISION = Object.freeze({
 
 /** @type {FieldSpec} */
 const RATINGS = flowMap({
-  ux: int,
-  correctness: int,
-  risk: int,
-  cost: int,
+  ux: rating,
+  correctness: rating,
+  risk: rating,
+  cost: rating,
 });
 
 /** @type {RecordSchema} */
@@ -172,7 +176,7 @@ export const QUESTION = Object.freeze({
     status: oneOf(QUESTION_STATUSES, { required: true }),
     created: { ...datetime, required: true },
     source: str(),
-    round: int,
+    round: { ...int, min: 1 },
     importance: oneOf(IMPORTANCE),
     blocking: bool,
     deps: flowList({ of: str({ format: 'question-id' }) }),
@@ -221,8 +225,8 @@ export const PROFILE = Object.freeze({
     ambition: oneOf(AMBITION),
     lifespan: oneOf(LIFESPAN),
     audience: oneOf(AUDIENCE),
-    team_size: int,
-    parallel_agents: int,
+    team_size: { ...int, min: 1 },
+    parallel_agents: { ...int, min: 0 },
     data_sensitivity: oneOf(DATA_SENSITIVITY),
     platforms: flowList(),
     stack: flowList(),

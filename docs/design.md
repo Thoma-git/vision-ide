@@ -52,8 +52,9 @@ vision-ide/                      # this repo
       research.md  review.md  templates.md
     scripts/
       vision-ide.mjs             # single CLI entry point (all subcommands)
-      lib/                       # ids, yaml-io, index, validate, patch, lint, archive,
-                                 # concerns/, detectors/, events, server/, context
+      commands/                  # one file per subcommand: options, output, exit code
+      lib/                       # ids, schema, yaml-io, index, project, validate, patch,
+                                 # lint, archive, concerns/, detectors/, events, server/, context
     assets/
       ui/                        # index.html, app.js, views/, templates/, style.css
       shared/                    # ES modules used by BOTH server and page:
@@ -301,19 +302,58 @@ conflict-free.
 
 ### 5.1 Validation (`vi validate`)
 
-It checks:
-- every file matches its schema;
-- ids are unique, and every reference (edges, touches, decisions, questions, deps)
-  points to something that exists;
-- `touches` points at system nodes and `depends-on` connects work nodes;
-- the work graph is acyclic, counting inherited parent edges, and no node depends on
-  its own ancestor or descendant;
-- `ready`/`done` work leaves have `done_when`, and leaves have `type` and `mode`;
-- statuses are legal, and the text budgets hold;
-- the decision for an answered question exists.
+`scripts/lib/validate.js` checks a **ProjectIndex, not the disk**. That way `patch` can
+validate the state a patch *would* produce before writing anything. The project is
+found by walking up from the current folder (or `--dir`) to the nearest `.vision-ide/`,
+stopping at the git root (`scripts/lib/project.js`).
 
-Output: `{ok, errors:[{file, rule, message}], warnings:[…]}`. Use `--json` for machines and
-compact text by default.
+**Errors** (each has a stable rule id; `test/validate.test.js` has one failing fixture per
+rule, and a test fails if a rule has no case):
+- **The index couldn't read it:** `parse-error`, `orphan-folder` (a folder without
+  `node.md`), `missing-id`, `duplicate-id`.
+- **Schema:**
+  - `unknown-key`: keys of your own must start with `x-`.
+  - `missing-field`, `wrong-type`, `bad-enum`.
+  - `bad-format`: ids, dates, timestamps.
+  - `too-long`, `too-many`, `out-of-range`, `body-too-long`.
+  - `field-not-for-graph`: e.g. `code` on a work node.
+  - `graph-mismatch`: `graph:` disagrees with the folder. The folder wins.
+- **Nodes:**
+  - `missing-summary` (every status except fog).
+  - `summary-sentences` (more than 2; a sentence ends with `.!?` followed by a capital
+    letter or the end).
+  - `missing-type-mode` (a work leaf that isn't fog, dropped or out-of-scope).
+  - `missing-done-when` (a ready or done work leaf).
+  - `missing-touches` (a ready `task` leaf).
+- **References and edges:**
+  - `dangling-ref`: covers every reference.
+  - `self-edge`, `duplicate-edge`.
+  - `edge-kind-graph`: a system edge kind on a work node, or the reverse.
+  - `cross-graph-edge`: edges stay within one graph; `touches` links work to system.
+  - `touches-not-system`.
+  - `depends-on-lineage`: depending on one's own ancestor or descendant.
+  - `work-cycle`: counting inherited parent edges. "A depends-on B" means every leaf
+    under A waits for every leaf under B. The check runs in linear time on a two-layer
+    graph, as described in the code.
+- **Records:**
+  - `filename-mismatch`: also covers workflow files.
+  - `wrong-folder`.
+  - `answered-without-decision`.
+  - `bad-recommended`: not one of the option keys.
+  - `missing-superseded-by`.
+  - `bad-revisit`: `revisit.profile` must use profile dimensions and their values.
+  - `duplicate-step`: in a workflow.
+
+**Warnings** (never block a patch):
+- `wide-leaf`: a leaf that touches more than 4 system nodes.
+- `no-runnable-check`: a ready or done task leaf with no `{cmd}` in `done_when`.
+- `parent-done-when`.
+- `parent-ready`.
+- `crowded-level`: more than 40 nodes on one level.
+- `missing-profile`.
+
+Output: one line per issue (`error <file> [<rule>] <message>`) and a summary line, or
+`--json` for `{ok, errors, warnings, stats}`. Exit code 0 without errors, 1 otherwise.
 
 ### 5.2 Patch (`vi patch`, JSON on stdin or `--file`)
 
