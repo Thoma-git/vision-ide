@@ -1,0 +1,22 @@
+{
+  "ops": [
+    { "op": "create", "kind": "profile",
+      "set": { "ambition": "product", "lifespan": "years", "audience": "public", "team_size": 1, "parallel_agents": 2,
+               "data_sensitivity": "personal", "platforms": ["web"], "stack": ["typescript", "postgres"] },
+      "body": "# Invoices\n\nInvoicing for freelancers: create, send and track invoices." },
+    { "op": "create", "kind": "node", "graph": "system", "id": "app",
+      "set": { "title": "Invoice app", "status": "sketched", "summary": "Web app for freelancers to create, send and track invoices.", "level": "context" } },
+    { "op": "create", "kind": "node", "parent": "app", "id": "frontend",
+      "set": { "title": "Frontend", "status": "sketched", "summary": "Browser UI.", "level": "container",
+               "edges": [{ "to": "backend", "kind": "uses" }] } },
+    { "op": "create", "kind": "node", "parent": "app", "id": "backend",
+      "set": { "title": "Backend", "status": "sketched", "summary": "HTTP API and background jobs.", "level": "container" } },
+    { "op": "create", "kind": "node", "parent": "frontend", "id": "frontend-invoices", "folder": "invoices",
+      "set": { "title": "Invoice screens", "status": "sketched", "summary": "List, edit and send invoices.", "level": "component" } },
+    { "op": "create", "kind": "node", "parent": "backend", "id": "backend-auth", "folder": "auth",
+      "set": { "title": "Authentication", "status": "specified", "summary": "Sign-in and sessions.", "level": "component",
+               "code": ["src/auth/**"], "edges": [{ "to": "backend-database", "kind": "reads-writes" }] } },
+    { "op": "create", "kind": "node", "parent": "backend", "id": "backend-database", "folder": "database",
+      "set": { "title": "Database", "status": "specified", "summary": "Postgres schema and migrations.", "level": "component" } }
+  ]
+}

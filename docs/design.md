@@ -53,8 +53,9 @@ vision-ide/                      # this repo
     scripts/
       vision-ide.mjs             # single CLI entry point (all subcommands)
       commands/                  # one file per subcommand: options, output, exit code
-      lib/                       # ids, schema, yaml-io, index, project, validate, patch,
-                                 # lint, archive, concerns/, detectors/, events, server/, context
+      lib/                       # ids, schema, yaml-io, index, tree, refs, project, validate,
+                                 # lock, patch, lint, archive, concerns/, detectors/, events,
+                                 # server/, context
     assets/
       ui/                        # index.html, app.js, views/, templates/, style.css
       shared/                    # ES modules used by BOTH server and page:
@@ -365,8 +366,8 @@ Output: one line per issue (`error <file> [<rule>] <message>`) and a summary lin
     { "op": "update", "id": "backend-auth", "set": { "status": "specified" },
       "add": { "tags": ["user-data"] }, "remove": { "edges": [{ "to": "legacy-db", "kind": "uses" }] },
       "body": "…" },
-    { "op": "move",   "id": "threat-model", "parent": "backend-auth" },
-    { "op": "delete", "id": "old-spike" },
+    { "op": "move",   "id": "threat-model", "parent": "auth", "folder": "threats" },
+    { "op": "delete", "id": "old-spike", "cascade": true },
     { "op": "create", "kind": "decision", "ref": "$d1", "set": { "title": "…", "status": "declined", "concerns": ["e2e-tests"] }, "body": "…" },
     { "op": "update", "id": "backend-auth", "add": { "decisions": ["$d1"] } }
   ],
@@ -374,25 +375,100 @@ Output: one line per issue (`error <file> [<rule>] <message>`) and a summary lin
 }
 ```
 
-- Ops apply in order to an in-memory copy. The whole result is validated, and only
-  then written. **An invalid patch changes nothing.**
-- `set` replaces fields, `unset` removes them, and `add`/`remove` edit list fields by
-  value.
-- `delete` refuses while anything still references the node; `--cascade` removes
-  references and deletes children.
-- `move` renames folders and never touches ids or edges.
-- `expect` is an optional concurrency fence (content hash per file, like Builder's
-  `expectedUpdatedAt`). On a mismatch the patch is rejected with the current hashes.
-- `--check` validates without writing.
-- Result: `{ok, changed:[paths], created:{"$d1":"d-20261217-k3f9"}}`.
+**Ops** (`scripts/lib/patch.js`):
+- **`create`**, by `kind`:
+  - `node`: needs `id` and either `parent` or `graph` (for a top-level node).
+    - `folder` defaults to the id. It is limited to lowercase letters, digits and
+      hyphens, so a folder can never point outside the tree.
+    - `status` defaults to `fog`.
+  - `decision` / `question` / `research`:
+    - Patch generates the id and stamps `created`. The file name comes from the
+      title, prompt or question.
+    - A question defaults to `status: open` and `template: text-options`.
+    - `ref: "$d1"` names the new id for later ops in the same patch.
+  - `profile`: creates `project.md`.
+- **`update`** takes `id` (or `kind: profile`) and these parts:
+  - `set`: replaces fields; `null` removes one.
+  - `unset`: a list of field names.
+  - `add`: list fields. Values already in the list are skipped.
+  - `remove`: list fields. A value not in the list is an error.
+  - `body`.
+
+  One field may appear in only one of these parts. Patch can't change `id`, a node's
+  `graph`, or `created`.
+- **`move`** takes `id`, `parent` (null for the top level) and an optional `folder` (a
+  rename). The node stays in its graph and never moves into itself. Its folder moves
+  byte for byte, other files in it included, and ids and edges are untouched.
+- **`delete`** takes `id`. It refuses while the node has children or anything references
+  it or them; the error names each reference. With `"cascade": true` it:
+  - deletes the subtree;
+  - removes the references (a list entry, a whole edge, or a field like
+    `revisit.node_done`);
+  - withdraws open questions about the deleted nodes.
+
+  "References" are exactly the schema fields with an id format (`scripts/lib/refs.js`),
+  the same set validate checks.
+
+**Placeholders:** a string that is exactly `$name` is replaced by the id an earlier op
+created with that `ref`. An undefined placeholder is an error.
+
+**What gets written:**
+- Ops apply in order to an in-memory copy. The resulting files are collected in an
+  overlay on the disk (`scripts/lib/tree.js`), the index is rebuilt through it, and that
+  index is validated. Only then is anything written. **An invalid patch changes
+  nothing.**
+- Only nodes and records the patch changed are re-serialized. Every other file keeps its
+  bytes.
+- A patch is rejected when an op fails or the result has an error the project didn't
+  already have. Errors the project already had (a hand edit, a merge) don't block
+  patches; `preexisting` counts them. Only the warnings the patch adds are reported.
+- All op errors are reported in one go, each with its op number (counting from 1).
+
+**Expect:** `expect` is an optional concurrency fence, like Builder's `expectedUpdatedAt`.
+- It maps node ids, record ids or `project.md` to a content hash `sha1:` + 12 hex
+  characters.
+- On a mismatch the patch is rejected, and `hashes` gives the current values.
+- A successful patch returns the new hash of each item it wrote.
+
+`--check` validates without writing.
+
+**Result:**
+```
+{ok, applied, wrote:[paths], removed:[paths], created:{"$d1":"d-20261217-k3f9"},
+ hashes:{id:"sha1:…"}, errors:[{op?, file, rule, message}], warnings:[…], preexisting}
+```
+The CLI prints compact lines (`error op 2 [not-found] …`, `wrote …`, and a summary line).
+`--json` prints the object. The exit code is 0 when the patch is valid and 1 otherwise.
+
+**Op error rules** (`test/patch.test.js` has a case for each):
+- `bad-patch`, `bad-op`;
+- `not-found`, `exists`, `folder-taken`;
+- `unknown-ref`, `not-in-list`;
+- `bad-move`, `has-children`, `referenced`;
+- `expect-mismatch`;
+- `unsupported-file`: a symbolic link in a folder that would move or be deleted;
+- `lock-timeout`.
+
+Validation errors use the rule ids of §5.1.
 
 ### 5.3 Atomicity and locking
 
-The whole patch is validated first. Files are then written one by one as temp file +
-`rename` (atomic per file), under `runtime/write.lock` (O_EXCL create, holding pid; a
-stale lock from a dead pid is taken over). A crash in the middle of a multi-file write
-is very unlikely. If it happens, `validate` detects it and git is the backup. That is
-acceptable for v1, so there is no journal.
+The whole patch is validated first. All of this happens under `runtime/write.lock`
+(`scripts/lib/lock.js`):
+- **The lock file:** created with O_EXCL, holding the pid, the time and a random token.
+- **Waiting:** a writer waits up to 10 s, then fails with `lock-timeout`.
+- **Stale locks:** a lock is taken over when its process is dead or it is older than
+  60 s.
+- **The write order:**
+  1. Changed files are written as temp file + `rename`. This is atomic per file, and the
+     temp files have hidden names, so the index never reads them.
+  2. Files are deleted.
+  3. Folders a move or delete emptied are removed.
+
+A crash in the middle therefore leaves extra files, never missing ones. This is very
+unlikely. If it happens, `validate` reports it (as duplicate ids) and git has the
+previous state. That is acceptable for v1, so there is no journal. The tests check two
+things: concurrent CLI patches all land, and a patch waits for a held lock.
 
 ### 5.4 Who writes
 

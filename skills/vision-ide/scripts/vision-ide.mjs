@@ -36,7 +36,10 @@ export const COMMANDS = Object.freeze([
   { name: 'say', args: '[--node id] [--status s] <text>', summary: 'post a message to the page', task: 'T0.7' },
   { name: 'wait', args: '--after <seq> [--timeout s]', summary: 'block until new events (hosts without a Monitor)', task: 'T0.7' },
   { name: 'notify', args: '--hook', summary: 'show a Notification hook as a banner in the page', task: 'T0.7' },
-  { name: 'patch', args: '[--check] [--file f]', summary: 'apply a validated change to .vision-ide/', task: 'T0.4' },
+  {
+    name: 'patch', args: '[--check] [--json] [--file f] [--dir path]', summary: 'apply a validated change to .vision-ide/ (JSON on stdin)', task: 'T0.4',
+    run: async (argv) => (await import('./commands/patch.js')).run(argv),
+  },
   {
     name: 'validate', args: '[--json] [--dir path]', summary: 'check .vision-ide/ against schemas and invariants', task: 'T0.3',
     run: async (argv) => (await import('./commands/validate.js')).run(argv),

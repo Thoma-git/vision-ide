@@ -11,14 +11,17 @@
  *
  * The index never throws on bad content. Anything it can't make sense of becomes a
  * problem; validate (T0.3) reports problems together with its own checks.
+ *
+ * It reads through a Tree (lib/tree.js): the disk by default, or the disk plus a patch's
+ * pending changes, so patch can validate a state before writing it.
  */
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
 import { parseFrontmatterDoc, parseYamlFile } from './yaml-io.js';
 import { GRAPHS, RECORD_DIRS } from './schema.js';
+import { diskTree } from './tree.js';
 
 /** @typedef {'system'|'work'} Graph */
 /** @typedef {import('./ids.js').RecordKind} RecordKind */
+/** @typedef {import('./tree.js').Tree} Tree */
 
 /**
  * @typedef {object} IndexedNode
@@ -60,30 +63,25 @@ import { GRAPHS, RECORD_DIRS } from './schema.js';
  * @property {IndexedDoc | null} profile         project.md, if present and readable
  * @property {IndexedDoc[]} workflows            workflows/*.yaml, by file name
  * @property {IndexProblem[]} problems
+ * @property {Tree} tree                         what it was read from
  */
 
-const NODE_FILE = 'node.md';
+export const NODE_FILE = 'node.md';
 export const PROFILE_FILE = 'project.md';
 export const WORKFLOWS_DIR = 'workflows';
-
-/** @param {string} path @returns {boolean} */
-const isDir = (path) => statSync(path).isDirectory();
-
-/** @param {string} dir @returns {string[]} visible entries, sorted */
-const entries = (dir) => readdirSync(dir).filter((e) => !e.startsWith('.')).sort();
 
 /**
  * Read a frontmatter file (or, with `yaml`, a plain YAML file); on failure record a
  * problem and return null.
- * @param {string} visionDir
+ * @param {Tree} tree
  * @param {string} rel
  * @param {IndexProblem[]} problems
  * @param {{ yaml?: boolean }} [options]
  * @returns {{ data: Record<string, unknown>, body: string } | null}
  */
-function readDoc(visionDir, rel, problems, { yaml = false } = {}) {
+function readDoc(tree, rel, problems, { yaml = false } = {}) {
   try {
-    const text = readFileSync(join(visionDir, rel), 'utf8');
+    const text = tree.read(rel);
     return yaml ? { data: parseYamlFile(text), body: '' } : parseFrontmatterDoc(text);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -94,31 +92,28 @@ function readDoc(visionDir, rel, problems, { yaml = false } = {}) {
 
 /**
  * @param {string} visionDir absolute path of the .vision-ide/ folder
+ * @param {Tree} [tree] what to read; defaults to the disk
  * @returns {ProjectIndex}
  */
-export function buildIndex(visionDir) {
+export function buildIndex(visionDir, tree = diskTree(visionDir)) {
   /** @type {ProjectIndex} */
   const index = {
-    visionDir, nodes: new Map(), roots: { system: [], work: [] }, records: new Map(), profile: null, workflows: [], problems: [],
+    visionDir, nodes: new Map(), roots: { system: [], work: [] }, records: new Map(), profile: null, workflows: [], problems: [], tree,
   };
 
-  if (existsSync(join(visionDir, PROFILE_FILE))) {
-    const doc = readDoc(visionDir, PROFILE_FILE, index.problems);
+  if (tree.isFile(PROFILE_FILE)) {
+    const doc = readDoc(tree, PROFILE_FILE, index.problems);
     if (doc) index.profile = { file: PROFILE_FILE, ...doc };
   }
-  if (existsSync(join(visionDir, WORKFLOWS_DIR))) {
-    for (const name of entries(join(visionDir, WORKFLOWS_DIR)).filter((n) => n.endsWith('.yaml'))) {
-      const file = `${WORKFLOWS_DIR}/${name}`;
-      const doc = readDoc(visionDir, file, index.problems, { yaml: true });
-      if (doc) index.workflows.push({ file, ...doc });
-    }
+  for (const name of tree.list(WORKFLOWS_DIR).filter((n) => n.endsWith('.yaml'))) {
+    const file = `${WORKFLOWS_DIR}/${name}`;
+    const doc = readDoc(tree, file, index.problems, { yaml: true });
+    if (doc) index.workflows.push({ file, ...doc });
   }
 
-  for (const graph of GRAPHS) {
-    if (existsSync(join(visionDir, graph))) walkGraph(index, graph, graph, null, 0);
-  }
+  for (const graph of GRAPHS) walkGraph(index, graph, graph, null, 0);
   for (const [kind, folder] of /** @type {[RecordKind, string][]} */ (Object.entries(RECORD_DIRS))) {
-    if (existsSync(join(visionDir, folder))) readRecords(index, kind, folder);
+    readRecords(index, kind, folder);
   }
 
   index.problems.sort((a, b) => a.file.localeCompare(b.file) || a.rule.localeCompare(b.rule));
@@ -133,15 +128,16 @@ export function buildIndex(visionDir) {
  * @param {number} depth
  */
 function walkGraph(index, graph, relDir, parentId, depth) {
-  for (const name of entries(join(index.visionDir, relDir))) {
+  const { tree } = index;
+  for (const name of tree.list(relDir)) {
     const dir = `${relDir}/${name}`;
-    if (!isDir(join(index.visionDir, dir))) continue;
+    if (!tree.isDir(dir)) continue;
     const file = `${dir}/${NODE_FILE}`;
-    if (!existsSync(join(index.visionDir, file))) {
+    if (!tree.isFile(file)) {
       index.problems.push({ file: dir, rule: 'orphan-folder', message: `folder has no ${NODE_FILE}; its contents are ignored` });
       continue;
     }
-    const doc = readDoc(index.visionDir, file, index.problems);
+    const doc = readDoc(tree, file, index.problems);
     if (!doc) continue;
     const id = doc.data.id;
     if (typeof id !== 'string' || id === '') {
@@ -166,10 +162,10 @@ function walkGraph(index, graph, relDir, parentId, depth) {
  * @param {string} folder
  */
 function readRecords(index, kind, folder) {
-  for (const name of entries(join(index.visionDir, folder))) {
+  for (const name of index.tree.list(folder)) {
     if (!name.endsWith('.md')) continue;
     const file = `${folder}/${name}`;
-    const doc = readDoc(index.visionDir, file, index.problems);
+    const doc = readDoc(index.tree, file, index.problems);
     if (!doc) continue;
     const id = doc.data.id;
     if (typeof id !== 'string' || id === '') {
