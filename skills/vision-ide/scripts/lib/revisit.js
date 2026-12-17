@@ -17,6 +17,7 @@ import { utcYmd } from './ids.js';
 
 /** @typedef {Record<string, unknown>} Data */
 /** @typedef {import('./index.js').ProjectIndex} ProjectIndex */
+/** @typedef {import('./index.js').IndexedRecord} IndexedRecord */
 /**
  * @typedef {object} RevisitContext
  * @property {Data | null} profile
@@ -79,6 +80,30 @@ export function firedParts(revisit, ctx) {
 export function revisitDue(decision, ctx) {
   if (decision.status === 'superseded') return [];
   return firedParts(decision.revisit, ctx);
+}
+
+/**
+ * The decisions about a concern still in force: accepted or declined ones that list it.
+ * `live` ones cover it; `due` ones have a trigger that fired, so they no longer do.
+ * @param {ProjectIndex} index
+ * @param {string} concern
+ * @param {RevisitContext} ctx
+ * @param {(decision: Data) => boolean} [applies]  e.g. only decisions about one node
+ * @returns {{ live: IndexedRecord[], due: { decision: IndexedRecord, why: string[] }[] }}
+ */
+export function concernDecisions(index, concern, ctx, applies = () => true) {
+  /** @type {IndexedRecord[]} */
+  const live = [];
+  /** @type {{ decision: IndexedRecord, why: string[] }[]} */
+  const due = [];
+  for (const r of index.records.values()) {
+    if (r.kind !== 'decision' || (r.data.status !== 'accepted' && r.data.status !== 'declined')) continue;
+    if (!Array.isArray(r.data.concerns) || !r.data.concerns.includes(concern) || !applies(r.data)) continue;
+    const why = revisitDue(r.data, ctx);
+    if (why.length) due.push({ decision: r, why });
+    else live.push(r);
+  }
+  return { live, due };
 }
 
 /**

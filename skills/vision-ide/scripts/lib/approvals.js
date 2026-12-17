@@ -11,10 +11,14 @@
  *
  * approvals.json: `{"approved": {"<sha256>": {"cmd", "concern", "file", "at"}}}`. The
  * command text is kept so the file can be read and trimmed by hand.
+ *
+ * command-results.json keeps the last result of each command `vi detect` ran, so
+ * `vi concerns` can use it without running the command again:
+ * `{"<sha256>": {"state", "evidence", "confidence", "at"}}`.
  */
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { loadConcerns } from './concerns.js';
 import { RUNTIME_DIR } from './lock.js';
 import { SKILL_DIR } from './workflows.js';
@@ -32,6 +36,7 @@ import { SKILL_DIR } from './workflows.js';
  */
 
 export const APPROVALS_FILE = `${RUNTIME_DIR}/approvals.json`;
+export const COMMAND_RESULTS_FILE = `${RUNTIME_DIR}/command-results.json`;
 /** Seconds a command may run when its detector gives no timeout. */
 export const DEFAULT_TIMEOUT = 60;
 
@@ -65,10 +70,43 @@ export function writeApprovals(visionDir, commands, now) {
   const approved = Object.fromEntries(readApprovals(visionDir));
   const at = now.toISOString().replace(/\.\d{3}Z$/, 'Z');
   for (const c of commands) approved[c.hash] = { cmd: c.cmd, concern: c.concern, file: c.file, at };
-  const path = join(visionDir, ...APPROVALS_FILE.split('/'));
-  mkdirSync(join(visionDir, RUNTIME_DIR), { recursive: true });
+  writeJson(join(visionDir, ...APPROVALS_FILE.split('/')), { approved });
+}
+
+/** @typedef {{ state: string, evidence: string[], confidence: number, at: string }} CommandResult */
+
+/**
+ * @param {string} visionDir
+ * @returns {Map<string, CommandResult>}  hash → the last result `vi detect` got
+ */
+export function readCommandResults(visionDir) {
+  try {
+    const data = JSON.parse(readFileSync(join(visionDir, ...COMMAND_RESULTS_FILE.split('/')), 'utf8'));
+    return new Map(Object.entries(isMap(data) ? data : {}).filter(([, v]) => isMap(v) && typeof v.state === 'string' && Array.isArray(v.evidence))
+      .map(([k, v]) => [k, /** @type {CommandResult} */ (v)]));
+  } catch {
+    return new Map();
+  }
+}
+
+/**
+ * Keep the result of a command that ran.
+ * @param {string} visionDir
+ * @param {string} hash
+ * @param {Omit<CommandResult, 'at'>} result
+ * @param {Date} now
+ */
+export function saveCommandResult(visionDir, hash, result, now) {
+  const results = Object.fromEntries(readCommandResults(visionDir));
+  results[hash] = { ...result, at: now.toISOString().replace(/\.\d{3}Z$/, 'Z') };
+  writeJson(join(visionDir, ...COMMAND_RESULTS_FILE.split('/')), results);
+}
+
+/** Write a runtime JSON file whole (a temp file, then a rename). @param {string} path @param {unknown} data */
+function writeJson(path, data) {
+  mkdirSync(dirname(path), { recursive: true });
   const tmp = `${path}.${process.pid}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify({ approved }, null, 2)}\n`);
+  writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`);
   renameSync(tmp, path);
 }
 

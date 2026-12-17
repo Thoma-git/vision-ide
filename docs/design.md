@@ -278,6 +278,7 @@ The logic for roll-up, frontier, critical path, edge lifting and chains lives in
 | `agent.json` | server (`ack` when no server runs) | `handled` seq, listener count, the status `say --status` declared, the "needs you" banner, the derived status, when it last changed (§6.4) |
 | `chat.jsonl` | server | `{ts, from: user\|agent, node?, text}` per line: user messages and `say` posts |
 | `exec.json` | server/CLI | claims, in-progress/review, worktree, session id, live cost (G14) |
+| `command-results.json` | `detect` | the last result of each approved command it ran (`{"<sha256>": {state, evidence, confidence, at}}`), which `concerns` uses instead of running the command again (§8.2) |
 | `approvals.json` | server | approved commands (G21, §11): `{"approved": {"<sha256 of the exact text>": {cmd, concern, file, at}}}`. Only the server writes it, for the page's `approve-command`; delete an entry to take an approval back |
 | `write.lock` | patch | lock file (§5.3) |
 
@@ -709,7 +710,7 @@ and passes the checks in §11.
 | `workflow [id]` | 2 | list the workflows (G17), or print one recipe's effective steps (a project override wins) and its reference file (§9.1) |
 | `answer [<question> <choice> [note]]` | 2 | record answers the user gave in the chat or the terminal, through the same code as the page's answer and suggestion events (§6.2). `<choice>` is an option key, `accept` / `decline` for a suggestion, or `-` for free text; the note follows or comes on stdin. With no arguments, stdin holds a round as a YAML list (`question`, `choice`, `note`, `revisit`: a map or `never`), written all or nothing. The single form sets the trigger with `--revisit <dimension>=<v1,v2>` (once per dimension), `--revisit-date`, `--revisit-node` or `--no-revisit`; a decline without one gets the concern's default (§8.3). Each line names the decision, what it superseded and its trigger |
 | `research [words] [--json]` | 2 | look up research notes by words in their question or summary, each marked fresh or stale (VISION §4.7) |
-| `concerns [--moment m] [--node id] [--json]` | 2 | evaluate and rank concerns (§8) |
+| `concerns [--moment m] [--node id] [--json]` | 2 | the concerns to raise now (§8.3): at most 5 lines, each with the score, the severity, one-way, the strongest evidence, `skip_risk`, a "BACK" mark when a revisit trigger fired, and when a "no" would return; then a count of what wasn't raised and why. Without a profile, one line pointing at `workflow init`. `--json` adds each suggestion's detector results, sources and ratings, the dropped concerns with reasons, and the lenses |
 | `detect <concern-id> [--json]` | 2 | run one concern's detectors: one line each with its state, confidence and evidence, then whether the concern is handled and by what (§8.2). An unapproved command is `unknown` ("needs approval"); `detect` never approves |
 | `templates [name]` | 1 | template catalogue and schemas, on demand (G10) |
 | `render-context <node-id>` | 2 | context bundle (VISION §8, items 1–6; the playbook and skills join in Phase 5), with a budget warning |
@@ -724,7 +725,9 @@ to the filename, and `group` (e.g. `security`, `quality`, `delivery`, `ux`,
 the shipped file as a whole; new ids add concerns. `enabled: false` turns one off,
 which is recorded as a decision: such a file names it (`decision: d-…`), and `validate`
 refuses one that doesn't. Project concern files are written through `patch`
-(`kind: concern`), like everything else in `.vision-ide/`.
+(`kind: concern`), like everything else in `.vision-ide/`. An optional `ratings`
+(`{ux, correctness, risk, cost}`, 1–5 each, as on question options) rates doing it now;
+suggestions show it (VISION §4.4).
 
 ### 8.2 Detectors
 
@@ -748,6 +751,11 @@ never reported as `absent` (VISION §4.4).
 A concern is **handled** when a decision covers it (`decision_exists`), or when any
 sensor detector (all types except `reviewer_rubric`) is `present` with confidence ≥ 0.6.
 
+**Commands run in `detect` only.** `vi detect` runs approved commands and keeps each
+result in `runtime/command-results.json`; `vi concerns`, which checks many concerns at
+once, uses the kept result (its evidence says when it was taken) and never runs a
+command. An approved command that never ran is `unknown` there.
+
 **Scans** are bounded and need no dependencies (Node's `fs.globSync` is stable only from
 22.17):
 - **Globs** match the whole path from the project root (the folder holding `.vision-ide/`):
@@ -767,17 +775,34 @@ sensor detector (all types except `reviewer_rubric`) is `present` with confidenc
 
 ### 8.3 Ranking (G15)
 
-1. Applicable = `applies_when` matches the profile (every listed dimension must match;
-   unlisted dimensions match anything) and `when_to_raise` includes the current moment.
-2. Remove concerns that are handled, out of scope, or declined without a revisit trigger
-   that has fired.
-3. Score = weight(effective severity) × cost(retrofit) ÷ cost(now), with weights
+`scripts/lib/ranking.js`: a pure function of the concerns, their detector results, the
+model (decisions, nodes, profile), the moment and the node.
+1. **Applicable:** `applies_when` matches the profile (every listed dimension must match;
+   unlisted dimensions match anything; a listed one the profile hasn't set doesn't), and,
+   when a moment is given, `when_to_raise` includes it. Without `--moment`, every moment
+   counts. `concerns` runs the detectors only for applicable concerns.
+2. **Dropped**, each with its reason (`--json` lists them):
+   - *out of scope*: a node tagged with the concern's id has status `out-of-scope` (the
+     user parked it; VISION §4.3);
+   - *declined* or *handled* by a decision in force: an accepted or declined decision
+     that lists the concern and is not revisit-due. With `--node`, only decisions for
+     the whole project (no `nodes`), for that node or one of its ancestors, or listed in
+     their `decisions`, count;
+   - *handled* by a sensor (§8.2).
+3. **Score** = weight(effective severity) × cost(retrofit) ÷ cost(now), with weights
    2.5/5/7.5/10 and costs 1/2/3. The effective severity is the highest of `severity` and
    every `severity_when` entry that matches the profile: entries only raise it.
-4. Sort one-way doors first, then by score. Ties go to the concern with more `absent`
-   evidence.
-5. Return the top 5, each with its score, evidence, `skip_risk`, sources and its rating
-   axes.
+4. **Order:** one-way doors first, then by score. Ties go to the concern with more
+   `absent` evidence, then to the id.
+5. **The top 5** are the suggestions, each with its score, evidence, `skip_risk`,
+   sources, `ratings`, and the trigger a "no" gets by default (below). The rest are
+   counted. Five suggestions print in about 1,100–1,500 characters (G10).
+
+A concern whose decision is revisit-due is back: it is ranked like any other and marked
+with that decision, its status, its reason (the first line of its body) and what fired.
+
+**Lenses** (`--json`, for the Phase 1 UI): for each concern, the nodes tagged with its id
+or its group, and the nodes its decisions in force are about.
 
 Moments: `init`, `profile-change`, `expand`, `preflight`, `postflight`, `review`.
 

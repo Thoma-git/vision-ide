@@ -19,12 +19,16 @@
  *   finding the pattern means the practice is missing. With no file matching the glob,
  *   0.5 either way: too little to call it handled.
  * - command_passes 0.95 / 0.9; graph_check and decision_exists 1.
+ *
+ * Commands run only in `run` mode (`vi detect`), which keeps each result; in `cached`
+ * mode (`vi concerns`, which checks many concerns at once) a command's last kept result is
+ * used, and a command that never ran is `unknown`.
  */
 import { spawn } from 'node:child_process';
 import { dirname } from 'node:path';
-import { commandHash, DEFAULT_TIMEOUT, readApprovals } from '../approvals.js';
+import { commandHash, DEFAULT_TIMEOUT, readApprovals, readCommandResults, saveCommandResult } from '../approvals.js';
 import { buildIndex } from '../index.js';
-import { revisitContext, revisitDue } from '../revisit.js';
+import { concernDecisions, revisitContext } from '../revisit.js';
 import { GRAPH_RULES } from './graph-rules.js';
 import { capNote, findFiles, hitLine, listFiles, listOf, Reader, SCAN_LIMITS } from './scan.js';
 
@@ -44,6 +48,9 @@ import { capNote, findFiles, hitLine, listFiles, listOf, Reader, SCAN_LIMITS } f
  * @property {() => Listing} listing        one walk, shared by the detectors of a run
  * @property {ReturnType<typeof revisitContext>} revisit
  * @property {Map<string, unknown>} approvals
+ * @property {'run' | 'cached'} commands   run approved commands, or use their last kept result
+ * @property {string} visionDir
+ * @property {Date} now
  */
 /**
  * @typedef {object} ConcernDetection
@@ -72,10 +79,10 @@ const unknown = (evidence) => ({ state: 'unknown', evidence, confidence: 0 });
 
 /**
  * @param {string} visionDir
- * @param {{ index?: ProjectIndex, now?: Date, limits?: ScanLimits }} [options]
+ * @param {{ index?: ProjectIndex, now?: Date, limits?: ScanLimits, commands?: 'run' | 'cached' }} [options]
  * @returns {DetectContext}
  */
-export function detectContext(visionDir, { index = buildIndex(visionDir), now = new Date(), limits = SCAN_LIMITS } = {}) {
+export function detectContext(visionDir, { index = buildIndex(visionDir), now = new Date(), limits = SCAN_LIMITS, commands = 'run' } = {}) {
   const root = dirname(visionDir);
   /** @type {Listing | undefined} */
   let listing;
@@ -86,6 +93,9 @@ export function detectContext(visionDir, { index = buildIndex(visionDir), now = 
     listing: () => (listing ??= listFiles(root, limits)),
     revisit: revisitContext(index, now),
     approvals: readApprovals(visionDir),
+    commands,
+    visionDir,
+    now,
   };
 }
 
@@ -159,17 +169,18 @@ const DETECTORS = {
     return wantAbsent ? present(why, 0.7) : absent(why, 0.6);
   },
 
-  async command_passes(det, ctx) {
+  async command_passes(det, ctx, concern) {
     const cmd = String(det.cmd);
-    if (!ctx.approvals.has(commandHash(cmd))) return unknown([`needs approval: the user approves this command on the page before it ever runs (${clip(cmd, 120)})`]);
-    const timeout = Number.isInteger(det.timeout) ? Number(det.timeout) : DEFAULT_TIMEOUT;
-    const r = await runCommand(cmd, ctx.root, timeout * 1000);
-    const secs = `${Math.round(r.ms / 100) / 10} s`;
-    if (r.error) return unknown([`could not start: ${r.error}`]);
-    if (r.timedOut) return unknown([`timed out after ${timeout} s; stopped`]);
-    if (r.code === 0) return present([`exit 0 in ${secs}`], 0.95);
-    const tail = r.output.split('\n').map((l) => l.trim()).filter(Boolean).slice(-3).map((l) => clip(l, 160));
-    return absent([`${r.code === null ? `stopped by ${r.signal}` : `exit ${r.code}`} in ${secs}`, ...tail], 0.9);
+    const hash = commandHash(cmd);
+    if (!ctx.approvals.has(hash)) return unknown([`needs approval: the user approves this command on the page before it ever runs (${clip(cmd, 120)})`]);
+    if (ctx.commands === 'cached') {
+      const last = readCommandResults(ctx.visionDir).get(hash);
+      if (!last) return unknown([`approved, not run yet (vision-ide detect ${concern} runs it)`]);
+      return { state: /** @type {State} */ (last.state), evidence: [...last.evidence, `as of ${last.at} (vision-ide detect ${concern} runs it again)`], confidence: last.confidence };
+    }
+    const found = await runApproved(cmd, ctx.root, Number.isInteger(det.timeout) ? Number(det.timeout) : DEFAULT_TIMEOUT);
+    saveCommandResult(ctx.visionDir, hash, found, ctx.now);
+    return found;
   },
 
   graph_check(det, ctx) {
@@ -178,14 +189,12 @@ const DETECTORS = {
   },
 
   decision_exists(_det, ctx, concern) {
-    const decisions = [...ctx.index.records.values()].filter((r) => r.kind === 'decision' && r.data.status !== 'superseded'
-      && Array.isArray(r.data.concerns) && r.data.concerns.includes(concern));
+    const { live, due } = concernDecisions(ctx.index, concern, ctx.revisit);
     /** @param {import('../index.js').IndexedRecord} d */
     const name = (d) => `${d.id} (${d.data.status}: ${clip(String(d.data.title), 80)})`;
-    const live = decisions.filter((d) => !revisitDue(d.data, ctx.revisit).length);
     if (live.length) return present([`decided in ${listOf(live.map(name))}`], 1);
-    const due = decisions.map((d) => `${name(d)} is due to be looked at again: ${revisitDue(d.data, ctx.revisit).join('; ')}`);
-    return absent(due.length ? due : [`no decision lists ${concern}`], 1);
+    if (due.length) return absent(due.map((d) => `${name(d.decision)} is due to be looked at again: ${d.why.join('; ')}`), 1);
+    return absent([`no decision lists ${concern}`], 1);
   },
 
   reviewer_rubric(det) {
@@ -231,9 +240,34 @@ export async function detectConcern(concern, ctx) {
   /** @type {DetectorResult[]} */
   const results = [];
   for (const det of [{ type: 'decision_exists' }, ...listed]) results.push(await runDetector(det, ctx, concern.id));
-  const by = results[0].state === 'present' ? results[0]
-    : results.slice(1).find((r) => r.type !== 'reviewer_rubric' && r.state === 'present' && r.confidence >= HANDLED_CONFIDENCE) ?? null;
+  const by = results[0].state === 'present' ? results[0] : handlingSensor(results);
   return { id: concern.id, results, handled: by !== null, by };
+}
+
+/**
+ * The first sensor that shows the practice in place: any detector but the decision check
+ * and the rubric, `present` with confidence ≥ HANDLED_CONFIDENCE.
+ * @param {DetectorResult[]} results
+ * @returns {DetectorResult | null}
+ */
+export function handlingSensor(results) {
+  return results.find((r) => r.type !== 'decision_exists' && r.type !== 'reviewer_rubric' && r.state === 'present' && r.confidence >= HANDLED_CONFIDENCE) ?? null;
+}
+
+/**
+ * Run an approved command and judge it: exit 0 is present, another exit absent (with the
+ * last lines of its output), a timeout or a failure to start unknown.
+ * @param {string} cmd @param {string} root @param {number} timeout  seconds
+ * @returns {Promise<Detection>}
+ */
+async function runApproved(cmd, root, timeout) {
+  const r = await runCommand(cmd, root, timeout * 1000);
+  const secs = `${Math.round(r.ms / 100) / 10} s`;
+  if (r.error) return unknown([`could not start: ${r.error}`]);
+  if (r.timedOut) return unknown([`timed out after ${timeout} s; stopped`]);
+  if (r.code === 0) return present([`exit 0 in ${secs}`], 0.95);
+  const tail = r.output.split('\n').map((l) => l.trim()).filter(Boolean).slice(-3).map((l) => clip(l, 160));
+  return absent([`${r.code === null ? `stopped by ${r.signal}` : `exit ${r.code}`} in ${secs}`, ...tail], 0.9);
 }
 
 /**

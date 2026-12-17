@@ -330,6 +330,8 @@ export const CONCERN = Object.freeze({
     retrofit_cost: oneOf(COSTS, { required: true }),
     reversibility: oneOf(REVERSIBILITY, { required: true }),
     skip_risk: str({ required: true, maxLength: 300 }),
+    // doing it now, on the axes of a question's options (VISION §4.4): 1–5 each
+    ratings: RATINGS,
     when_to_raise: flowList({ of: oneOf(MOMENTS), required: true }),
     sources: blockList(str({ maxLength: 200 })),
     detectors: blockList(flowMap()),
