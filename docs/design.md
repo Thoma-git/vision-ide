@@ -720,14 +720,15 @@ and passes the checks in §11.
 ### 8.1 Concern file
 
 As in VISION.md §4.4, with these additions: `severity`, `severity_when` (G15), `id` equal
-to the filename, and `group` (e.g. `security`, `quality`, `delivery`, `ux`,
-`llm-agent-safety`). Project files in `.vision-ide/concerns/` with the same id replace
+to the filename, and `group` (the seed library uses `security`, `data`, `quality`,
+`delivery`, `ux` and `llm-agent-safety`; lenses go by group). Project files in `.vision-ide/concerns/` with the same id replace
 the shipped file as a whole; new ids add concerns. `enabled: false` turns one off,
 which is recorded as a decision: such a file names it (`decision: d-…`), and `validate`
 refuses one that doesn't. Project concern files are written through `patch`
 (`kind: concern`), like everything else in `.vision-ide/`. An optional `ratings`
-(`{ux, correctness, risk, cost}`, 1–5 each, as on question options) rates doing it now;
-suggestions show it (VISION §4.4).
+(`{ux, correctness, risk, cost}`, 1–5 each, as on question options) rates doing it now:
+higher `ux` and `correctness` are better, higher `risk` and `cost` worse. Suggestions show
+it (VISION §4.4).
 
 ### 8.2 Detectors
 
@@ -742,14 +743,17 @@ never reported as `absent` (VISION §4.4).
 | `file_exists` | `path` (globs, alternatives with `\|`) | 0.9 / 0.9 | |
 | `config_contains` | `file` (as `path`), `pattern` | 0.9 / 0.8; 0.7 when there is no such file | |
 | `ci_step` | `matches` | 0.9 / 0.8; 0.7 without any CI configuration | reads GitHub Actions, GitLab CI, CircleCI, Azure Pipelines, Bitbucket, Jenkinsfile, Travis, Buildkite, Drone, Woodpecker, Forgejo, Gitea, Cloud Build and AppVeyor files |
-| `code_pattern` | `glob`, `pattern`, optional `expect: present\|absent` | 0.7 / 0.6 for `present`; 0.7 / 0.8 for `absent` | with `expect: absent`, finding the pattern means the practice is missing (e.g. a key in the code). No file matching the glob: 0.5 either way, too little to count |
+| `code_pattern` | `glob`, `pattern`, optional `expect: present\|absent` | 0.7 / 0.6 for `present`; with `expect: absent`, 0.5 / 0.8 | with `expect: absent`, finding the pattern means the practice is missing (e.g. a key in the code): a *counter-example*. Finding none shows no case, not the practice, so it is `present` at only 0.5 and never handles a concern alone. No file matching the glob: 0.5 either way, too little to count |
 | `command_passes` | `cmd`, optional `timeout` (1–600 s, default 60) | 0.95 / 0.9 | runs only once the user approved the exact text on the page (G21, §11); exit 0 is present, another exit is absent (with the output's last lines), a timeout is unknown |
 | `graph_check` | `rule` (a **named** rule implemented in code) | 1 / 1 | `code-leaves-have-test-done-when` (every ready or done task leaf that touches the system has a test in `done_when`: a sentence naming one, or a `{cmd}`), `system-nodes-have-code` (every done system leaf has `code:` globs). `unknown` when there is nothing to judge yet |
 | `decision_exists` | (implicit) | 1 / 1 | an accepted or declined decision lists the concern and is not revisit-due (§8.3). Every concern gets this check, listed or not; it runs first |
 | `reviewer_rubric` | `rubric` | – | always `unknown` to the engine; the agent judges it in `review` |
 
 A concern is **handled** when a decision covers it (`decision_exists`), or when any
-sensor detector (all types except `reviewer_rubric`) is `present` with confidence ≥ 0.6.
+sensor detector (all types except `reviewer_rubric`) is `present` with confidence ≥ 0.6
+and none found a **counter-example**: a `code_pattern` with `expect: absent` that matched,
+or a `graph_check` that names nodes, at confidence ≥ 0.6. A counter-example outweighs what
+is in place: ignoring `.env` in `.gitignore` doesn't handle a key already in the code.
 
 **Commands run in `detect` only.** `vi detect` runs approved commands and keeps each
 result in `runtime/command-results.json`; `vi concerns`, which checks many concerns at
@@ -763,9 +767,10 @@ command. An approved command that never ran is `unknown` there.
   `{ts,tsx}`. `*.ts` is a file at the root; `**/*.ts` is any. A plain path is looked up
   directly.
 - **One walk per run**, shared by its detectors. It skips `.git`, `.vision-ide` (the
-  model's words about the code would count as the code), dependency, vendored and build
-  folders (`node_modules`, `vendor`, `dist`, `build`, `target`, `.venv`, …) and
-  symbolic links. It stops after 50,000 files and folders.
+  model's words about the code would count as the code), the coding agents' folders
+  (`.claude`, `.agents`, `.codex`, `.cursor`, `.gemini`, `.windsurf`: a skill installed
+  there would match its own concern patterns), dependency, vendored and build folders
+  (`node_modules`, `vendor`, `dist`, `build`, `target`, `.venv`, …) and symbolic links. It stops after 50,000 files and folders.
 - **Reads:** at most 16 MB per detector and 1 MB per file; binary files are passed over.
 - **Caps are reported.** When a cap stops a scan, the evidence says so, and what the
   scan didn't see makes the result `unknown`, never `absent`.
@@ -828,6 +833,52 @@ so does any later verdict on the same concern.
 - A declined suggestion never comes back unless its revisit trigger fires.
 - At least half of the seeded concerns have a detector that finds real evidence in a
   sample repo.
+
+The sample repositories (T2.6) are this one and
+[umami](https://github.com/umami-software/umami) at commit
+`71b7be542490e6b7b342e4cf6873af592fbc1833` (3 Dec 2026; MIT; Next.js, Prisma with
+migrations, vitest, Playwright, GitHub Actions). `node scripts/concern-library.mjs
+evidence` clones it into the system's temp folder (never into this repository) and runs
+every shipped concern on both. "Evidence" means `present` or `absent` at confidence ≥ 0.6;
+rubrics never count. At T2.6: this repository 24 of 28, umami 25 of 28 (the three
+rubric-only concerns are the gap). `node scripts/concern-library.mjs table` prints the
+library as one table for review (G22), with what five sample profiles see at init.
+
+### 8.5 The seed library (T2.6; VISION §4.4; G22)
+
+28 concerns in `concerns/`, drafted from these standards. The versions were checked on 2026-12-17:
+- OWASP ASVS 5.0.0 (May 2025; chapters V1–V17);
+- WCAG 2.2 (WCAG 3 is still a working draft) and EN 301 549;
+- OWASP Top 10:2025;
+- OWASP Top 10 for Agentic Applications 2026 (Dec 2025; ASI01–ASI10) and the OWASP Top 10
+  for LLM Applications 2025;
+- OpenSSF Scorecard v5;
+- the Google SRE launch checklist and SRE book;
+- the Twelve-Factor App;
+- the AWS Well-Architected pillars;
+- DORA (five delivery metrics; the 2025 report on AI-assisted development);
+- ADRs and the C4 model;
+- the Testing Trophy;
+- the AI-code failure studies VISION §4.4 cites (package hallucinations, duplication).
+
+How the library encodes the calibration:
+- **Stage awareness.** Throwaway and prototype projects (Beck's *explore*) see only
+  `no-committed-secrets` and `no-real-personal-data`. Every other concern's `applies_when`
+  needs `ambition` personal-tool or above, and the `profile-change` moment raises them
+  when the project grows.
+- **ASVS levels map to `data_sensitivity`** through `severity_when`. The base severity is
+  L1. Personal data (L2) raises auth and tenancy, real data in fixtures, rate limits and
+  backups. Regulated data (L3) makes auth and the personal-data inventory critical.
+  Public audiences raise input validation, headers and accessibility.
+- **One-way doors** (`data-model-migrations`, `auth-tenancy`, `no-committed-secrets`,
+  `personal-data-inventory`, `semantic-html`, `design-tokens`) are raised at `init`.
+- **The `llm-agent-safety` group** applies only when the profile's `stack` names a
+  model: `llm` (which `init` adds when the product calls a language model) or a common
+  name for one (`openai`, `anthropic`, `langchain`, `mcp`, …).
+- **No shipped detector runs a command** (G21). Detectors read files only, and the
+  patterns are anchored on library names and config keys rather than on words. For
+  example, a client's `isRateLimited()` is not server rate limiting, and 2FA "backup
+  codes" are not backups.
 
 ## 9. Workflows and the host agent
 

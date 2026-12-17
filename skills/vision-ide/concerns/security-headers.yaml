@@ -1,0 +1,21 @@
+id: security-headers
+title: "Secure defaults: headers, cookies, no debug pages"
+group: security
+applies_when:
+  ambition: [product, production]
+  platforms: [web]
+severity: medium
+severity_when:
+  - {when: {audience: [public]}, severity: high}
+cost_now: low
+retrofit_cost: low
+reversibility: two-way
+skip_risk: Missing headers and debug pages in production invite clickjacking, XSS and data leaks.
+ratings: {ux: 3, correctness: 4, risk: 2, cost: 1}
+when_to_raise: [profile-change, expand, preflight, review]
+sources:
+  - "OWASP Top 10:2025: A02 Security Misconfiguration"
+  - "OWASP ASVS 5.0: V3 Web Frontend Security"
+  - OWASP Secure Headers Project
+detectors:
+  - {type: code_pattern, glob: "**/*.{js,jsx,ts,tsx,mjs,cjs,vue,svelte,astro,py,rb,go,java,kt,cs,php,rs,swift,ex,exs}|**/*.{json,toml,conf}|**/_headers", pattern: Content-Security-Policy|contentSecurityPolicy|Strict-Transport-Security|\bhelmet\b|SecurityMiddleware|SECURE_HSTS_SECONDS|secure_headers|SecureHeaders|frame-ancestors}

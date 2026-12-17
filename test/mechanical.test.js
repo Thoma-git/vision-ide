@@ -88,11 +88,12 @@ test('accept- and decline-suggestion write the decision with the concern and the
   const visionDir = project(t);
   const r = ok(await apply(visionDir, [{ type: 'decline-suggestion', payload: { question: SUG, note: 'A prototype; the unit tests are enough.' } }]));
   const d = r.effects[0].result.decision;
-  assert.equal(r.effects[0].summary, `declined e2e-tests (${d})`);
+  // The shipped e2e-tests concern raises its severity at production: that is when a "no" comes back (G28).
+  assert.equal(r.effects[0].summary, `declined e2e-tests (${d}; back when ambition is production)`);
   const decision = buildIndex(visionDir).records.get(d);
   assert.deepEqual(decision?.data, {
     id: d, title: 'Declined: Add end-to-end tests for login?', status: 'declined', created: AT, source: SUG,
-    chosen: 'Skip them', nodes: ['auth-login'], concerns: ['e2e-tests'],
+    chosen: 'Skip them', nodes: ['auth-login'], concerns: ['e2e-tests'], revisit: { profile: { ambition: ['production'] } },
   });
   assert.equal(decision?.body.trim(), 'A prototype; the unit tests are enough.');
   noNewErrors(visionDir);

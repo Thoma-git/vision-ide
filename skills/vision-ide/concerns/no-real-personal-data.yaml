@@ -1,0 +1,18 @@
+id: no-real-personal-data
+title: No real personal data in code, tests or demos
+group: data
+severity: medium
+severity_when:
+  - {when: {data_sensitivity: [personal, regulated]}, severity: high}
+cost_now: low
+retrofit_cost: high
+reversibility: two-way
+skip_risk: Real names and emails in fixtures or demos leak with the first shared link or public repo.
+ratings: {ux: 3, correctness: 3, risk: 1, cost: 1}
+when_to_raise: [init, profile-change, review]
+sources:
+  - "GDPR Art. 5(1)(c): data minimisation"
+  - "OWASP ASVS 5.0: V14 Data Protection"
+detectors:
+  - {type: config_contains, file: "**/package.json|**/pyproject.toml|**/requirements*.txt|**/Pipfile|**/Gemfile|**/go.mod|**/Cargo.toml|**/composer.json|**/pom.xml|**/build.gradle*|**/mix.exs", pattern: '"(@faker-js/faker|faker|chance|fishery|@mswjs/data)"|\b([Ff]aker|factory[-_]boy|factory_bot|mimesis|gofakeit)\b'}
+  - {type: code_pattern, expect: absent, glob: "**/{fixtures,fixture,seeds,seed,data,dumps,dump,samples,sample,mocks,mock,testdata,test-data}/**/*.{csv,tsv,sql,json,jsonl,ndjson,yml,yaml}|**/*.{csv,tsv,sql,jsonl,ndjson}", pattern: "\\b[A-Za-z0-9._%+-]+@(gmail|googlemail|yahoo|hotmail|outlook|live|icloud|aol|gmx|web|proton|protonmail|yandex)\\.(com|de|fr|co\\.uk|me|ru|net|ch|at|it|es)\\b"}

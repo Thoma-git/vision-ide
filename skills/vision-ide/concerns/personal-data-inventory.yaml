@@ -1,0 +1,22 @@
+id: personal-data-inventory
+title: Know what personal data you keep, where, and for how long
+group: data
+applies_when:
+  ambition: [personal-tool, product, production]
+  data_sensitivity: [personal, regulated]
+severity: high
+severity_when:
+  - {when: {data_sensitivity: [regulated]}, severity: critical}
+cost_now: low
+retrofit_cost: high
+reversibility: one-way
+skip_risk: Personal data spreads into logs, backups and other services; finding and deleting it later is a project.
+ratings: {ux: 3, correctness: 4, risk: 1, cost: 1}
+when_to_raise: [init, profile-change, expand, review]
+sources:
+  - "GDPR Art. 25: data protection by design"
+  - "GDPR Art. 30: records of processing"
+  - "OWASP ASVS 5.0: V14 Data Protection"
+detectors:
+  - {type: file_exists, path: PRIVACY.md|privacy.md|docs/**/privacy*|**/data-inventory*|**/data-map*|**/ropa*|**/dpia*|**/*privacy-policy*|**/privacy/**}
+  - {type: reviewer_rubric, rubric: "Each kind of personal data is listed with why it's kept, where it lives (database, logs, backups, other services) and when it's deleted."}

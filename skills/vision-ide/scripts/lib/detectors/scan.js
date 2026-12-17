@@ -28,9 +28,15 @@ import { join } from 'node:path';
 /** @type {Readonly<ScanLimits>} */
 export const SCAN_LIMITS = Object.freeze({ entries: 50_000, bytes: 16 * 1024 * 1024, fileBytes: 1024 * 1024 });
 
-/** Folders a walk never enters. */
+/**
+ * Folders a walk never enters: the model and the coding agents' own folders (their words
+ * and skills about the code would count as the code: a skill installed in
+ * `.claude/skills/` would match its own concern patterns), and dependency, vendored and
+ * build folders.
+ */
 export const SKIP_DIRS = new Set([
-  '.git', '.vision-ide', 'node_modules', 'bower_components', 'jspm_packages', 'vendor', 'third_party', 'third-party',
+  '.git', '.vision-ide', '.claude', '.agents', '.codex', '.cursor', '.gemini', '.windsurf',
+  'node_modules', 'bower_components', 'jspm_packages', 'vendor', 'third_party', 'third-party',
   '.venv', 'venv', '__pycache__', '.tox', '.mypy_cache', '.pytest_cache', 'dist', 'build', 'out', 'target', '.next',
   '.nuxt', '.svelte-kit', '.turbo', '.parcel-cache', '.cache', 'coverage', '.gradle', 'Pods', 'DerivedData',
 ]);

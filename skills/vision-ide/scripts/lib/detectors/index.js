@@ -9,15 +9,17 @@
  *
  * A concern is *handled* when a decision covers it (the `decision_exists` check, which
  * every concern gets, listed or not), or when any other detector except
- * `reviewer_rubric` is `present` with confidence ≥ 0.6.
+ * `reviewer_rubric` is `present` with confidence ≥ 0.6 and none found a counter-example
+ * (a `code_pattern` with `expect: absent` that matched, or a graph rule naming nodes).
  *
  * Confidence by type: present / absent
  * - file_exists 0.9 / 0.9
  * - config_contains 0.9 / 0.8 (0.7 when the file doesn't exist)
  * - ci_step 0.9 / 0.8 (0.7 when there is no CI configuration)
- * - code_pattern 0.7 / 0.6 for `expect: present`; 0.7 / 0.8 for `expect: absent`, where
- *   finding the pattern means the practice is missing. With no file matching the glob,
- *   0.5 either way: too little to call it handled.
+ * - code_pattern 0.7 / 0.6 for `expect: present`. With `expect: absent`, finding the
+ *   pattern means the practice is missing (absent, 0.8: a counter-example), and finding
+ *   none is present at 0.5: it shows no case, not the practice, so it never handles a
+ *   concern alone. With no file matching the glob, 0.5 either way.
  * - command_passes 0.95 / 0.9; graph_check and decision_exists 1.
  *
  * Commands run only in `run` mode (`vi detect`), which keeps each result; in `cached`
@@ -166,7 +168,8 @@ const DETECTORS = {
     if (hits.length) return wantAbsent ? absent(hits.map(hitLine), 0.8) : present(hits.map(hitLine), 0.7);
     if (reader.stopped || read === 0 || capped) return unknown([...(read === 0 && !reader.notes().length ? ['no file could be read'] : []), ...capWarning, ...reader.notes()]);
     const why = [`no line of ${files.length} file${files.length === 1 ? '' : 's'} matching ${spec} matches /${det.pattern}/`, ...reader.notes()];
-    return wantAbsent ? present(why, 0.7) : absent(why, 0.6);
+    // Finding no case is weak evidence of the practice: never enough to call it handled.
+    return wantAbsent ? present(why, 0.5) : absent(why, 0.6);
   },
 
   async command_passes(det, ctx, concern) {
@@ -246,12 +249,26 @@ export async function detectConcern(concern, ctx) {
 
 /**
  * The first sensor that shows the practice in place: any detector but the decision check
- * and the rubric, `present` with confidence ≥ HANDLED_CONFIDENCE.
+ * and the rubric, `present` with confidence ≥ HANDLED_CONFIDENCE, and no counter-example.
  * @param {DetectorResult[]} results
  * @returns {DetectorResult | null}
  */
 export function handlingSensor(results) {
+  if (counterExample(results)) return null;
   return results.find((r) => r.type !== 'decision_exists' && r.type !== 'reviewer_rubric' && r.state === 'present' && r.confidence >= HANDLED_CONFIDENCE) ?? null;
+}
+
+/**
+ * A result that found a case of the practice missing, sure enough to count: a
+ * `code_pattern` with `expect: absent` that matched (a key in the code), or a graph rule
+ * that names nodes. It outweighs any sensor that is present: ignoring `.env` doesn't
+ * handle a key that is already in the code.
+ * @param {DetectorResult[]} results
+ * @returns {DetectorResult | null}
+ */
+export function counterExample(results) {
+  return results.find((r) => r.state === 'absent' && r.confidence >= HANDLED_CONFIDENCE
+    && ((r.type === 'code_pattern' && r.expect === 'absent') || r.type === 'graph_check')) ?? null;
 }
 
 /**
@@ -325,7 +342,8 @@ export function formatDetection(concern, found, severity) {
     const conf = r.state === 'unknown' ? '' : ` (${r.confidence})`;
     lines.push(`- ${describeDetector(r)}: ${r.state}${conf}: ${r.evidence.join('; ')}`);
   }
-  lines.push(found.by ? `handled: yes, by ${describeDetector(found.by)}` : 'handled: no');
+  const against = found.by ? null : counterExample(found.results);
+  lines.push(found.by ? `handled: yes, by ${describeDetector(found.by)}` : against ? `handled: no, ${describeDetector(against)} found a case` : 'handled: no');
   return `${lines.join('\n')}\n`;
 }
 

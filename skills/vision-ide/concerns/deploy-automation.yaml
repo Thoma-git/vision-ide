@@ -1,0 +1,22 @@
+id: deploy-automation
+title: Scripted deploys with a way back
+group: delivery
+applies_when:
+  ambition: [product, production]
+severity: medium
+severity_when:
+  - {when: {ambition: [production]}, severity: high}
+cost_now: medium
+retrofit_cost: medium
+reversibility: two-way
+skip_risk: Deploys run by hand differ each time, and a bad release can't be rolled back quickly.
+ratings: {ux: 3, correctness: 4, risk: 2, cost: 3}
+when_to_raise: [profile-change, expand, review]
+sources:
+  - "Google SRE launch checklist: rollout planning"
+  - "DORA: deployment automation"
+  - "The Twelve-Factor App: V Build, release, run"
+detectors:
+  - {type: file_exists, path: "**/Dockerfile|docker-compose*.y*ml|compose.y*ml|fly.toml|vercel.json|netlify.toml|render.yaml|app.yaml|Procfile|serverless.y*ml|wrangler.toml|wrangler.json*|railway.json|railway.toml|**/*.tf|**/Chart.yaml|**/kustomization.y*ml|cdk.json|samconfig.toml|amplify.yml"}
+  - {type: ci_step, matches: \bdeploy|helm (upgrade|install)|terraform apply|kubectl apply|flyctl|vercel|netlify|wrangler|railway|serverless deploy|cdk deploy|sam deploy|gcloud (run|app) deploy|docker (push|buildx)|semantic-release|changesets}
+research_hints: [deployment options for <stack>]

@@ -1,0 +1,22 @@
+id: input-validation
+title: Validate untrusted input at the boundary
+group: security
+applies_when:
+  ambition: [product, production]
+severity: high
+severity_when:
+  - {when: {audience: [public]}, severity: critical}
+cost_now: low
+retrofit_cost: medium
+reversibility: two-way
+skip_risk: "Unchecked input is the first thing attackers try: injection, crashes, corrupted data."
+ratings: {ux: 3, correctness: 5, risk: 1, cost: 2}
+when_to_raise: [init, profile-change, expand, preflight, review]
+sources:
+  - "OWASP ASVS 5.0: V1 Encoding and Sanitization"
+  - "OWASP ASVS 5.0: V2 Validation and Business Logic"
+  - "OWASP Top 10:2025: A05 Injection"
+detectors:
+  - {type: config_contains, file: "**/package.json|**/pyproject.toml|**/requirements*.txt|**/Pipfile|**/Gemfile|**/go.mod|**/Cargo.toml|**/composer.json|**/pom.xml|**/build.gradle*|**/mix.exs", pattern: '"(zod|yup|joi|valibot|ajv|class-validator|superstruct|@sinclair/typebox|io-ts|arktype|@vinejs/vine|express-validator)"|\b(pydantic|marshmallow|cerberus|voluptuous|jsonschema|dry-validation|go-playground/validator|ozzo-validation)\b'}
+  - {type: code_pattern, glob: "**/*.{js,jsx,ts,tsx,mjs,cjs,vue,svelte,astro,py,rb,go,java,kt,cs,php,rs,swift,ex,exs}", expect: absent, pattern: "\\.(query|execute|exec|raw|\\$queryRawUnsafe|\\$executeRawUnsafe)\\(\\s*(`[^`]*\\$\\{|[\"'][^\"']*[\"']\\s*[+%]|f[\"'][^\"']*\\{)"}
+research_hints: [schema validation libraries for <stack>]

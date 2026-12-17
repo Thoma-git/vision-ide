@@ -1,0 +1,25 @@
+id: auth-tenancy
+title: Who signs in, and whose data each request may touch
+group: security
+applies_when:
+  ambition: [product, production]
+  audience: [team, public]
+severity: high
+severity_when:
+  - {when: {data_sensitivity: [personal, regulated]}, severity: critical}
+cost_now: medium
+retrofit_cost: high
+reversibility: one-way
+skip_risk: Adding accounts or tenants later means touching every query, cache key and URL.
+ratings: {ux: 3, correctness: 5, risk: 2, cost: 3}
+when_to_raise: [init, profile-change, expand, review]
+sources:
+  - "OWASP ASVS 5.0: V6 Authentication"
+  - "OWASP ASVS 5.0: V8 Authorization"
+  - "OWASP Top 10:2025: A01 Broken Access Control"
+  - "OWASP Top 10:2025: A07 Authentication Failures"
+detectors:
+  - {type: config_contains, file: "**/package.json|**/pyproject.toml|**/requirements*.txt|**/Pipfile|**/Gemfile|**/go.mod|**/Cargo.toml|**/composer.json|**/pom.xml|**/build.gradle*|**/mix.exs", pattern: '"(next-auth|@auth/[\w-]+|better-auth|lucia|@clerk/[\w-]+|passport|@supabase/(supabase-js|ssr)|firebase-admin|@kinde-oss/[\w-]+|@workos-inc/[\w-]+|@auth0/[\w-]+|keycloak-js|@logto/[\w-]+|jsonwebtoken|jose|bcrypt|bcryptjs|argon2|@node-rs/(argon2|bcrypt)|iron-session|express-session|@oslojs/[\w-]+)"|\b(devise|rodauth|django-allauth|authlib|fastapi-users|flask-login|PyJWT|passlib|argon2-cffi|spring-boot-starter-security|golang-jwt|ueberauth|guardian)\b'}
+  - {type: code_pattern, glob: "**/*.{js,jsx,ts,tsx,mjs,cjs,vue,svelte,astro,py,rb,go,java,kt,cs,php,rs,swift,ex,exs}", pattern: "\\b(tenant|organi[sz]ation|org|workspace|team)_?[Ii]d\\b"}
+  - {type: reviewer_rubric, rubric: "Who can sign in, and how, is decided. Every query and cache key is scoped to the caller's account or tenant, and access is denied by default."}
+research_hints: [authentication options for <stack>]

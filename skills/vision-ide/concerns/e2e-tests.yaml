@@ -1,0 +1,21 @@
+id: e2e-tests
+title: End-to-end tests for the main user flows
+group: quality
+applies_when:
+  ambition: [product, production]
+  platforms: [web, ios, android, mobile, desktop]
+severity: low
+severity_when:
+  - {when: {ambition: [production]}, severity: high}
+cost_now: medium
+retrofit_cost: medium
+reversibility: two-way
+skip_risk: Broken sign-up, checkout or save flows ship unnoticed.
+ratings: {ux: 4, correctness: 4, risk: 1, cost: 3}
+when_to_raise: [profile-change, expand, postflight, review]
+sources:
+  - Testing Trophy (Kent C. Dodds)
+detectors:
+  - {type: file_exists, path: "**/playwright.config.*|**/cypress.config.*|cypress.json|wdio.conf.*|nightwatch.conf.*|.detoxrc*|detox.config.*|**/e2e/**|**/.maestro/**"}
+  - {type: ci_step, matches: playwright|cypress|\be2e\b|wdio|detox|maestro}
+research_hints: [end-to-end testing for <stack>]

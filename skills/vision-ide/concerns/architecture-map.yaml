@@ -1,0 +1,21 @@
+id: architecture-map
+title: The system map points at the code
+group: quality
+applies_when:
+  ambition: [personal-tool, product, production]
+  lifespan: [months, years]
+severity: low
+severity_when:
+  - {when: {audience: [team, public]}, severity: medium}
+cost_now: low
+retrofit_cost: medium
+reversibility: two-way
+skip_risk: Without a map from parts to code, people and agents can't find what exists, and the model drifts.
+ratings: {ux: 3, correctness: 3, risk: 1, cost: 1}
+when_to_raise: [profile-change, postflight, review]
+sources:
+  - C4 model (Simon Brown)
+  - Architecture decision records (Michael Nygard)
+detectors:
+  - {type: graph_check, rule: system-nodes-have-code}
+  - {type: file_exists, path: ARCHITECTURE.md|docs/**/architecture*|docs/adr/*|doc/adr/*|docs/decisions/*|**/workspace.dsl|**/*.c4}

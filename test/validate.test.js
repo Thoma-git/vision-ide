@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildIndex } from '../skills/vision-ide/scripts/lib/index.js';
+import { CONCERN } from '../skills/vision-ide/scripts/lib/schema.js';
 import { countSentences, validateIndex } from '../skills/vision-ide/scripts/lib/validate.js';
 import { makeVisionDir } from './helpers.js';
 import {
@@ -93,7 +94,8 @@ const WARNING_CASES = [
   { rule: 'wide-leaf', change: (m) => { data(m, LOGIN).touches = ['app', 'frontend', 'backend', 'backend-auth', 'backend-database']; } },
   { rule: 'no-runnable-check', change: (m) => { data(m, SHEET).done_when = ['looks good to the owner']; } },
   { rule: 'parent-done-when', change: (m) => { data(m, AUTH).done_when = ['all children done']; } },
-  { rule: 'unknown-concern', change: (m) => { Object.assign(data(m, CON), { enabled: false, decision: DEC }); } },
+  // Turning off a concern the skill doesn't ship (rate-limiting, the base model's, is shipped too).
+  { rule: 'unknown-concern', change: (m) => { m['concerns/hand-written.yaml'] = { schema: CONCERN, data: { id: 'hand-written', enabled: false, decision: DEC }, body: '' }; } },
   { rule: 'parent-ready', change: (m) => { data(m, DESIGN).status = 'ready'; } },
   {
     rule: 'crowded-level', file: TM,

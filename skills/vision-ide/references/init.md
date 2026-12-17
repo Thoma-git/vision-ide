@@ -28,7 +28,7 @@ dimension, with your value and the clue it comes from. "Yes" accepts all of it.
 | `audience` | `me`, `team`, `public` |
 | `data_sensitivity` | `none`, `personal`, `regulated` (payments, health, …) |
 | `team_size`, `parallel_agents` | people; agents working at the same time |
-| `platforms`, `stack` | e.g. `[web]`, `[typescript, react]`: what the user said, or what the repo uses |
+| `platforms`, `stack` | e.g. `[web]`, `[typescript, react]`: what the user said, or what the repo uses. Add `llm` to `stack` when the product itself calls a language model: the LLM-safety concerns go by it |
 | `taste`, `constraints` | what the user cares about ("premium animations", "ship fast"); budget, hosting, deadlines |
 
 - Ambition, lifespan, audience and data sensitivity matter most. Recommend a value for

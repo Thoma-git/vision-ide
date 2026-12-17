@@ -1,0 +1,22 @@
+id: semantic-html
+title: Semantic HTML from the first screen
+group: ux
+applies_when:
+  ambition: [product, production]
+  platforms: [web]
+severity: low
+severity_when:
+  - {when: {audience: [public]}, severity: medium}
+cost_now: low
+retrofit_cost: high
+reversibility: one-way
+skip_risk: Screens built from divs can't be used with a keyboard or a screen reader; fixing them means rewriting each.
+ratings: {ux: 4, correctness: 4, risk: 1, cost: 1}
+when_to_raise: [init, profile-change, expand, review]
+sources:
+  - "WCAG 2.2: 1.3.1 Info and Relationships (A)"
+  - "WCAG 2.2: 4.1.2 Name, Role, Value (A)"
+  - "W3C Using ARIA: the first rule"
+detectors:
+  - {type: code_pattern, glob: "**/*.{html,htm,jsx,tsx,vue,svelte,astro,erb,hbs,njk,liquid,twig,heex}", pattern: <(main|nav|header|footer|button|label|form|section|article|h1)\b}
+  - {type: code_pattern, glob: "**/*.{html,htm,jsx,tsx,vue,svelte,astro,erb,hbs,njk,liquid,twig,heex}", expect: absent, pattern: "<(div|span)\\b[^>]*\\s(onClick|onclick|@click|v-on:click|on:click)\\s*="}

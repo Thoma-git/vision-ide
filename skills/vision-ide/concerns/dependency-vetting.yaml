@@ -1,0 +1,22 @@
+id: dependency-vetting
+title: Vet new dependencies before adding them
+group: security
+applies_when:
+  ambition: [personal-tool, product, production]
+severity: medium
+severity_when:
+  - {when: {ambition: [product, production]}, severity: high}
+cost_now: low
+retrofit_cost: medium
+reversibility: two-way
+skip_risk: A hallucinated or look-alike package name installs an attacker's code on every machine and server.
+ratings: {ux: 3, correctness: 4, risk: 1, cost: 1}
+when_to_raise: [init, profile-change, preflight, review]
+sources:
+  - "OWASP Top 10:2025: A03 Software Supply Chain Failures"
+  - "OpenSSF Scorecard v5: Dependency-Update-Tool, Pinned-Dependencies, Vulnerabilities"
+  - "Package hallucinations: 5–22% of suggested names do not exist (USENIX Security 2025)"
+detectors:
+  - {type: file_exists, path: .github/dependabot.yml|.github/dependabot.yaml|renovate.json|renovate.json5|.renovaterc|.renovaterc.json|.github/renovate.json|.github/renovate.json5|.gitlab/renovate.json}
+  - {type: ci_step, matches: "(npm|pnpm|bun) audit|yarn (npm )?audit|osv-scanner|pip-audit|safety (check|scan)|cargo (audit|deny)|govulncheck|bundler?[- ]audit|snyk|trivy|grype|dependency-review-action|dependency-check"}
+  - {type: reviewer_rubric, rubric: "Each new package was checked before install: it exists, it is the intended one (not a look-alike), it is maintained, and the lockfile is committed."}

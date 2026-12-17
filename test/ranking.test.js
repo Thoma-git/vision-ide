@@ -207,13 +207,23 @@ test('lenses: the nodes tagged with a concern or its group, and those its decisi
   });
 });
 
-test('vi concerns: the ranked list, JSON for the UI, and a pointer to init without a profile', (t) => {
+/**
+ * The base model at the explore stage, so the shipped library adds only its two concerns
+ * for every project (no committed secrets, no real personal data) to the model's own.
+ */
+function exploring() {
   const m = baseModel();
+  data(m, 'project.md').ambition = 'throwaway';
+  return m;
+}
+
+test('vi concerns: the ranked list, JSON for the UI, and a pointer to init without a profile', (t) => {
+  const m = exploring();
   const visionDir = makeVisionDir(t, toFiles(m));
   const root = dirname(visionDir);
   let r = cli('concerns', '--dir', root);
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /^Concerns to raise: 1\n1\. rate-limiting \(high, score 15\): Brute force and scraping go unchecked\. Seen: absent: no file matches src\/\*\*\/\*\.ts\.\n$/);
+  assert.match(r.stdout, /^Concerns to raise: 3\n1\. no-committed-secrets \(high, score 22\.5, one-way\): .*\n2\. no-real-personal-data \(high, score 22\.5\): .*\n3\. rate-limiting \(high, score 15\): Brute force and scraping go unchecked\. Seen: absent: no file matches src\/\*\*\/\*\.ts\.\nNot raised: 25 not for this profile\.\n$/);
 
   const json = JSON.parse(cli('concerns', '--json', '--moment', 'expand', '--dir', root).stdout);
   assert.deepEqual(Object.keys(json), ['profile', 'moment', 'node', 'suggestions', 'more', 'dropped', 'lenses']);
@@ -230,7 +240,7 @@ test('vi concerns: the ranked list, JSON for the UI, and a pointer to init witho
 
 test('vi concerns uses the last result of an approved command instead of running it again', (t) => {
   const cmd = 'node -e "require(\'fs\').appendFileSync(\'runs.txt\', \'x\')"';
-  const m = baseModel();
+  const m = exploring();
   m[SMOKE] = commandConcern(cmd);
   const visionDir = makeVisionDir(t, toFiles(m));
   const root = dirname(visionDir);

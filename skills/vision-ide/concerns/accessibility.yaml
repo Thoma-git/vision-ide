@@ -1,0 +1,23 @@
+id: accessibility
+title: Accessibility checks (WCAG 2.2 AA)
+group: ux
+applies_when:
+  ambition: [product, production]
+  platforms: [web, ios, android, mobile]
+severity: medium
+severity_when:
+  - {when: {audience: [public]}, severity: high}
+cost_now: low
+retrofit_cost: medium
+reversibility: two-way
+skip_risk: Some people can't use the product, and public services in the EU must meet EN 301 549.
+ratings: {ux: 5, correctness: 4, risk: 1, cost: 2}
+when_to_raise: [profile-change, expand, postflight, review]
+sources:
+  - "WCAG 2.2: level AA"
+  - EN 301 549 (European Accessibility Act)
+detectors:
+  - {type: config_contains, file: "**/package.json|**/pyproject.toml|**/requirements*.txt|**/Pipfile|**/Gemfile|**/go.mod|**/Cargo.toml|**/composer.json|**/pom.xml|**/build.gradle*|**/mix.exs", pattern: axe-core|@axe-core/|jest-axe|vitest-axe|cypress-axe|axe-playwright|eslint-plugin-jsx-a11y|eslint-plugin-vuejs-accessibility|pa11y|@storybook/addon-a11y|@guidepup/}
+  - {type: ci_step, matches: \baxe\b|pa11y|lighthouse|\ba11y\b}
+  - {type: code_pattern, glob: "**/*.{html,htm,jsx,tsx,vue,svelte,astro,erb,hbs,njk,liquid,twig,heex}", expect: absent, pattern: "<img\\b(?![^>]*\\balt\\s*=)[^>]*>"}
+research_hints: [automated accessibility testing for <stack>]

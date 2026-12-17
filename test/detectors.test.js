@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { commandHash, writeApprovals } from '../skills/vision-ide/scripts/lib/approvals.js';
-import { detectConcern, detectContext, runDetector } from '../skills/vision-ide/scripts/lib/detectors/index.js';
+import { detectConcern, detectContext, formatDetection, runDetector } from '../skills/vision-ide/scripts/lib/detectors/index.js';
 import { globToRegExp, SCAN_LIMITS } from '../skills/vision-ide/scripts/lib/detectors/scan.js';
 import { DECISION } from '../skills/vision-ide/scripts/lib/schema.js';
 import { makeVisionDir } from './helpers.js';
@@ -58,6 +58,7 @@ test('file_exists: present, absent, and unknown when the walk stops at its cap',
     'playwright.config.ts': 'export default {};\n',
     'tests/e2e/deep/login.spec.ts': 'test()\n',
     'node_modules/cypress/cypress.config.js': '',
+    '.claude/skills/vision-ide/concerns/backups.yaml': 'id: backups\n',
     'a/1.txt': '', 'a/2.txt': '', 'a/3.txt': '', 'b/4.txt': '',
   });
   const found = await detect({ type: 'file_exists', path: 'playwright.config.*|cypress.config.*' });
@@ -69,6 +70,7 @@ test('file_exists: present, absent, and unknown when the walk stops at its cap',
   is(await detect({ type: 'file_exists', path: 'vitest.config.*' }), 'absent', 0.9);
   is(await detect({ type: 'file_exists', path: '**/cypress.config.*' }), 'absent', 0.9); // node_modules is never walked
   is(await detect({ type: 'file_exists', path: '**/node.md' }), 'absent', 0.9); // nor .vision-ide: the model isn't the code
+  is(await detect({ type: 'file_exists', path: '**/*backup*.yaml' }), 'absent', 0.9); // nor an agent's folder: a skill's files aren't the code
 
   const capped = await detect({ type: 'file_exists', path: '**/*.spec.ts' }, { entries: 4 });
   is(capped, 'unknown', 0);
@@ -111,7 +113,8 @@ test('ci_step: reads the CI files; absent without a match or without CI; unknown
 test('code_pattern: expect present or absent; too few files is not enough; unknown when reading stops', async (t) => {
   const { detect } = project(t, {
     'src/server.ts': "import rateLimit from 'express-rate-limit';\napp.use(rateLimit({ windowMs: 60000 }));\n",
-    'src/config.ts': "export const key = 'AKIAABCDEFGHIJKLMNOP';\n",
+    // Built here, so this file holds no key-shaped string for scanners (or the seed library) to find.
+    'src/config.ts': `export const key = '${'AKIA'}${'ABCDEFGHIJKLMNOP'}';\n`,
     'src/logo.png': Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0]),
     'dist/bundle.ts': 'helmet()\n',
   });
@@ -124,7 +127,7 @@ test('code_pattern: expect present or absent; too few files is not enough; unkno
   is(leaked, 'absent', 0.8);
   assert.match(leaked.evidence[0], /^src\/config\.ts:1:/);
   const clean = await detect({ type: 'code_pattern', glob: 'src/**', pattern: 'BEGIN RSA PRIVATE KEY', expect: 'absent' });
-  is(clean, 'present', 0.7);
+  is(clean, 'present', 0.5); // finding no case is weak: never enough to call it handled
   assert.match(clean.evidence.join(' '), /passed over 1 file \(binary\): src\/logo\.png/);
 
   is(await detect({ type: 'code_pattern', glob: 'lib/**/*.py', pattern: 'x' }), 'absent', 0.5);
@@ -243,4 +246,33 @@ test('handled: by a live decision, or by a sure enough sensor; never by a rubric
   });
   const byDecision = await detectConcern(concern([]), decided.ctx());
   assert.equal(byDecision.by?.type, 'decision_exists');
+});
+
+test('a counter-example outweighs a sensor that is present; a decision still covers it', async (t) => {
+  const repo = { '.gitignore': '.env\n', 'src/server.ts': 'app.use(rateLimit())\n', 'src/admin.ts': `try { purge() } catch (e) {${'}'}\n` };
+  const { ctx } = project(t, repo);
+  /** @param {Record<string, unknown>[]} detectors */
+  const concern = (detectors) => ({ id: 'rate-limiting', data: { title: 'Rate limiting', detectors }, source: /** @type {const} */ ('project'), file: 'concerns/rate-limiting.yaml' });
+  const ignored = { type: 'config_contains', file: '.gitignore', pattern: '^\\.env' };
+  const swallowed = { type: 'code_pattern', glob: 'src/**/*.ts', pattern: 'catch\\s*\\(\\w*\\)\\s*\\{\\s*\\}', expect: 'absent' };
+
+  const found = await detectConcern(concern([ignored, swallowed]), ctx());
+  assert.equal(found.handled, false, 'the .gitignore line is present, but a case was found');
+  assert.match(formatDetection(concern([]), found, 'medium'), /handled: no, code_pattern src\/\*\*\/\*\.ts .* \(expect absent\) found a case\n$/);
+
+  // Looking for something and not finding it is no counter-example.
+  const clean = await detectConcern(concern([ignored, { ...swallowed, pattern: 'eval\\(' }]), ctx());
+  assert.equal(clean.by?.type, 'config_contains');
+
+  // A graph rule that names nodes is one too.
+  const leaves = project(t, repo, (m) => {
+    data(m, LOGIN).done_when = ['the form submits'];
+  });
+  const graph = await detectConcern(concern([ignored, { type: 'graph_check', rule: 'code-leaves-have-test-done-when' }]), leaves.ctx());
+  assert.equal(graph.handled, false, graph.results.map((r) => `${r.type}: ${r.state} ${r.evidence}`).join('\n'));
+
+  const decided = project(t, repo, (m) => {
+    m['decisions/d-20261201-bbbb-x.md'] = { schema: DECISION, data: { id: 'd-20261201-bbbb', title: 'Fine for the admin tool', status: 'accepted', created: T, concerns: ['rate-limiting'] }, body: '' };
+  });
+  assert.equal((await detectConcern(concern([ignored, swallowed]), decided.ctx())).by?.type, 'decision_exists');
 });

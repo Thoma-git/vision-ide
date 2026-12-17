@@ -1,0 +1,22 @@
+id: data-model-migrations
+title: A data model with versioned migrations
+group: data
+applies_when:
+  ambition: [personal-tool, product, production]
+severity: medium
+severity_when:
+  - {when: {ambition: [product, production]}, severity: high}
+cost_now: low
+retrofit_cost: high
+reversibility: one-way
+skip_risk: Hand-edited schemas drift between machines, and a bad change can't be rolled back.
+ratings: {ux: 3, correctness: 5, risk: 1, cost: 2}
+when_to_raise: [init, profile-change, expand, review]
+sources:
+  - Evolutionary Database Design (Sadalage, Fowler)
+  - "The Twelve-Factor App: XII Admin processes"
+  - "AWS Well-Architected: Reliability pillar"
+detectors:
+  - {type: file_exists, path: "**/migrations/**|**/migrate/**|**/alembic/versions/*|**/changelog/*.{xml,yaml,yml,sql}|drizzle.config.*|knexfile.*|**/flyway.conf|**/*.migration.{ts,js}"}
+  - {type: ci_step, matches: \bmigrat|alembic|flyway|liquibase|drizzle-kit|dbmate|goose|atlas (migrate|schema)}
+research_hints: [schema migration tools for <stack>]

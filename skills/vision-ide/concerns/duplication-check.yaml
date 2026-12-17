@@ -1,0 +1,22 @@
+id: duplication-check
+title: Reuse before writing new code
+group: quality
+applies_when:
+  ambition: [personal-tool, product, production]
+  lifespan: [months, years]
+severity: low
+severity_when:
+  - {when: {lifespan: [years]}, severity: medium}
+cost_now: low
+retrofit_cost: medium
+reversibility: two-way
+skip_risk: Agents re-implement helpers that already exist, so every fix must be made in several places.
+ratings: {ux: 3, correctness: 4, risk: 1, cost: 1}
+when_to_raise: [profile-change, preflight, review]
+sources:
+  - "GitClear: AI Copilot Code Quality 2025 (duplicated blocks up sharply)"
+  - "The Pragmatic Programmer: DRY"
+detectors:
+  - {type: file_exists, path: .jscpd.json|.jscpdrc|.jscpdrc.json|sonar-project.properties|.qlty/qlty.toml|.codeclimate.yml}
+  - {type: ci_step, matches: jscpd|\bcpd\b|simian|sonar|qlty|codeclimate}
+  - {type: reviewer_rubric, rubric: "Before writing a helper, the agent searched for an existing one; the change adds no near-copy of existing code."}

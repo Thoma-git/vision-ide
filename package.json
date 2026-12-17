@@ -12,7 +12,8 @@
     "test": "node --test \"test/**/*.test.js\"",
     "typecheck": "tsc -p jsconfig.json",
     "dev-link": "sh scripts/dev-link.sh",
-    "sandbox": "sh scripts/sandbox.sh"
+    "sandbox": "sh scripts/sandbox.sh",
+    "library": "node scripts/concern-library.mjs"
   },
   "devDependencies": {
     "@types/node": "22.20.8",

@@ -16,7 +16,8 @@
     "skills/vision-ide/scripts/**/*",
     "skills/vision-ide/assets/shared/**/*",
     "skills/vision-ide/assets/ui/**/*.js",
-    "test/**/*"
+    "test/**/*",
+    "scripts/**/*.mjs"
   ],
   "exclude": [
     "skills/vision-ide/assets/vendor/**",

@@ -1,0 +1,22 @@
+id: llm-tool-permissions
+title: Least privilege for what the model can do
+group: llm-agent-safety
+applies_when:
+  ambition: [personal-tool, product, production]
+  stack: [llm, agents, mcp, rag, openai, anthropic, claude, gemini, langchain, langgraph, llamaindex, ai-sdk, ollama]
+severity: high
+severity_when:
+  - {when: {audience: [public]}, severity: critical}
+cost_now: medium
+retrofit_cost: high
+reversibility: two-way
+skip_risk: A confused or hijacked model deletes data, spends money or runs code with the app's full rights.
+ratings: {ux: 3, correctness: 4, risk: 2, cost: 3}
+when_to_raise: [init, profile-change, expand, review]
+sources:
+  - "OWASP Top 10 for Agentic Applications 2026: ASI02 Tool Misuse and Exploitation"
+  - "OWASP Top 10 for Agentic Applications 2026: ASI03 Identity and Privilege Abuse"
+  - "OWASP Top 10 for Agentic Applications 2026: ASI05 Unexpected Code Execution"
+  - "OWASP Top 10 for LLM Applications 2025: LLM06 Excessive Agency"
+detectors:
+  - {type: reviewer_rubric, rubric: Each tool the model can call has the least rights it needs; destructive or costly actions ask a person first; code the model writes runs only in a sandbox.}

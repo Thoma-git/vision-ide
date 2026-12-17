@@ -1,0 +1,21 @@
+id: llm-untrusted-input
+title: Text from outside is data, not instructions
+group: llm-agent-safety
+applies_when:
+  ambition: [personal-tool, product, production]
+  stack: [llm, agents, mcp, rag, openai, anthropic, claude, gemini, langchain, langgraph, llamaindex, ai-sdk, ollama]
+severity: high
+severity_when:
+  - {when: {audience: [public]}, severity: critical}
+cost_now: medium
+retrofit_cost: high
+reversibility: two-way
+skip_risk: A web page, email or document can hijack the model and make it leak data or act for an attacker.
+ratings: {ux: 3, correctness: 4, risk: 2, cost: 3}
+when_to_raise: [init, profile-change, expand, review]
+sources:
+  - "OWASP Top 10 for Agentic Applications 2026: ASI01 Agent Goal Hijack"
+  - "OWASP Top 10 for Agentic Applications 2026: ASI06 Memory and Context Poisoning"
+  - "OWASP Top 10 for LLM Applications 2025: LLM01 Prompt Injection"
+detectors:
+  - {type: reviewer_rubric, rubric: "Fetched pages, emails, files, tool output and retrieved text reach the model marked as data; nothing in them can trigger a high-impact action without a check or a person's yes."}

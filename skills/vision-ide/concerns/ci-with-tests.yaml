@@ -1,0 +1,20 @@
+id: ci-with-tests
+title: CI runs the tests on every change
+group: delivery
+applies_when:
+  ambition: [personal-tool, product, production]
+severity: low
+severity_when:
+  - {when: {ambition: [product]}, severity: medium}
+  - {when: {ambition: [production]}, severity: high}
+cost_now: low
+retrofit_cost: medium
+reversibility: two-way
+skip_risk: Changes that break the build or the tests land anyway, and nobody notices until users do.
+ratings: {ux: 3, correctness: 5, risk: 1, cost: 1}
+when_to_raise: [init, profile-change, review]
+sources:
+  - "OpenSSF Scorecard v5: CI-Tests"
+  - "DORA: continuous integration"
+detectors:
+  - {type: ci_step, matches: \b(npm|pnpm|yarn|bun) (run )?test\b|\b(pytest|jest|vitest|mocha|rspec|phpunit|tox|nox)\b|\b(go|cargo|mix|dotnet|deno) test\b|\bgradlew? test\b|\bmvn\b.*\b(test|verify)\b|\bmake test\b|\bnode --test\b}

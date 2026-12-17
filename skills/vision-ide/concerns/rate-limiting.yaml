@@ -1,0 +1,23 @@
+id: rate-limiting
+title: Rate limits on public and costly endpoints
+group: security
+applies_when:
+  ambition: [product, production]
+  audience: [public]
+severity: medium
+severity_when:
+  - {when: {data_sensitivity: [personal, regulated]}, severity: high}
+  - {when: {stack: [llm, agents, mcp, rag, openai, anthropic, claude, gemini, langchain, langgraph, llamaindex, ai-sdk, ollama]}, severity: high}
+cost_now: low
+retrofit_cost: low
+reversibility: two-way
+skip_risk: Brute force, scraping and runaway bills go unchecked.
+ratings: {ux: 3, correctness: 3, risk: 2, cost: 1}
+when_to_raise: [profile-change, expand, preflight, review]
+sources:
+  - "OWASP ASVS 5.0: V2.4 Anti-automation"
+  - "OWASP API Security Top 10 2023: API4 Unrestricted Resource Consumption"
+  - "OWASP Top 10 for LLM Applications 2025: LLM10 Unbounded Consumption"
+detectors:
+  - {type: config_contains, file: "**/package.json|**/pyproject.toml|**/requirements*.txt|**/Pipfile|**/Gemfile|**/go.mod|**/Cargo.toml|**/composer.json|**/pom.xml|**/build.gradle*|**/mix.exs", pattern: '"(express-rate-limit|rate-limiter-flexible|@upstash/ratelimit|express-slow-down|@nestjs/throttler|@fastify/rate-limit|hono-rate-limiter|koa-ratelimit|limiter)"|\b(slowapi|django-ratelimit|[Ff]lask-[Ll]imiter|rack-attack|tollbooth|tower_governor|golang\.org/x/time)\b'}
+  - {type: code_pattern, glob: "**/*.{js,jsx,ts,tsx,mjs,cjs,vue,svelte,astro,py,rb,go,java,kt,cs,php,rs,swift,ex,exs}|**/*.conf", pattern: "\\brate[_-]?[Ll]imit(er)?\\s*\\(|\\bRateLimit(er)?\\s*\\(|@(Throttle|RateLimit)\\b|limit_req_zone|Rack::Attack"}

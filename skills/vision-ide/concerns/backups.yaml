@@ -1,0 +1,23 @@
+id: backups
+title: Backups with a tested restore
+group: data
+applies_when:
+  ambition: [product, production]
+severity: medium
+severity_when:
+  - {when: {data_sensitivity: [personal, regulated]}, severity: high}
+  - {when: {ambition: [production]}, severity: high}
+cost_now: low
+retrofit_cost: high
+reversibility: two-way
+skip_risk: One bad migration or deleted volume loses customer data for good.
+ratings: {ux: 3, correctness: 4, risk: 1, cost: 2}
+when_to_raise: [init, profile-change, expand, review]
+sources:
+  - "Google SRE book, ch. 26: Data Integrity"
+  - Google SRE launch checklist
+  - "AWS Well-Architected: Reliability pillar (back up data)"
+detectors:
+  - {type: file_exists, path: "**/{scripts,bin,ops,deploy,infra,k8s,kubernetes,helm,charts,backup,backups}/**/*{backup,restore}*|**/litestream.y*ml|**/pgbackrest.conf|**/.wal-g.*"}
+  - {type: ci_step, matches: "[Bb]ackup|pg_dump|mysqldump|mongodump|litestream|wal-g|pgbackrest|restic"}
+  - {type: reviewer_rubric, rubric: "Backups run on their own, and a restore was tried: how long it takes and how much data it can lose are known."}
