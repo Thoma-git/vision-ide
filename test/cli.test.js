@@ -16,7 +16,8 @@ const run = (...args) => spawnSync(process.execPath, [CLI, ...args], { encoding:
 // The interface from docs/design.md §7. Changing it means changing the design first.
 const PLANNED = [
   'init', 'serve', 'stop', 'status', 'listen', 'pending', 'ack', 'say', 'chat', 'wait', 'notify',
-  'patch', 'validate', 'lint', 'archive', 'concerns', 'detect', 'templates', 'render-context',
+  'patch', 'validate', 'lint', 'archive', 'workflow', 'answer', 'research', 'concerns', 'detect',
+  'templates', 'render-context',
 ];
 
 test('the command table matches the planned interface', () => {

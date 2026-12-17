@@ -687,10 +687,13 @@ and passes the checks in §11.
 | `listen`, `pending [--json]`, `ack <seq>`, `say`, `wait`, `notify --hook` | 0 | agent loop (§6.3); `status` also shows the agent status (§6.4) |
 | `patch`, `validate` | 0 | the write path (§5) |
 | `lint`, `archive` | 0 | staleness report; move a done leaf's ephemeral material to `archive/` |
+| `workflow [id]` | 2 | list the workflows (G17), or print one recipe's effective steps (a project override wins) and its reference file (§9.1) |
+| `answer <question> <option \| accept \| decline> [--revisit …]` | 2 | record an answer the user gave in the chat or the terminal, through the same code as the page's answer and suggestion events (§6.2); the note on stdin. A decline without a trigger gets the concern's default (§8.3) |
+| `research [words] [--json]` | 2 | look up research notes by words in their question or summary, each marked fresh or stale (VISION §4.7) |
 | `concerns [--moment m] [--node id] [--json]` | 2 | evaluate and rank concerns (§8) |
-| `detect <concern-id>` | 2 | run one concern's detectors, with evidence |
+| `detect <concern-id> [--json]` | 2 | run one concern's detectors, with evidence |
 | `templates [name]` | 1 | template catalogue and schemas, on demand (G10) |
-| `render-context <node-id>` | 2/4 | context bundle (VISION §8), with a budget warning |
+| `render-context <node-id>` | 2 | context bundle (VISION §8, items 1–6; the playbook and skills join in Phase 5), with a budget warning |
 
 ## 8. The concern engine (Phase 2, "the product")
 
@@ -700,7 +703,9 @@ As in VISION.md §4.4, with these additions: `severity`, `severity_when` (G15), 
 to the filename, and `group` (e.g. `security`, `quality`, `delivery`, `ux`,
 `llm-agent-safety`). Project files in `.vision-ide/concerns/` with the same id replace
 the shipped file as a whole; new ids add concerns. `enabled: false` turns one off,
-which is recorded as a decision.
+which is recorded as a decision: such a file names it (`decision: d-…`), and `validate`
+refuses one that doesn't. Project concern files are written through `patch`
+(`kind: concern`), like everything else in `.vision-ide/`.
 
 ### 8.2 Detectors
 
@@ -735,6 +740,17 @@ sensor detector (all types except `reviewer_rubric`) is `present` with confidenc
    axes.
 
 Moments: `init`, `profile-change`, `expand`, `preflight`, `postflight`, `review`.
+
+**Revisit triggers.** A decision's `revisit` fires when any one of its parts holds:
+`profile` (every dimension it lists matches the current profile, as in `applies_when`;
+a dimension the profile hasn't set doesn't match), `date` (today or earlier) or
+`node_done` (that node is `done`). A decision whose trigger has fired is
+*revisit-due*: it stops handling its concerns, `lint` reports it, and `concerns` shows
+the concern again with the old decision's id and reason. A declined suggestion's
+default trigger is the concern's first `severity_when` entry (in file order) that
+would make it more severe than it is now. For example, "no e2e tests" comes back at
+`ambition: [product, production]`. The suggestion shows that default, and the user
+can change it or say "never" (G28). Reopening a decline supersedes the decision.
 
 ### 8.4 Calibration targets (Phase 2 acceptance, evals in `evals/`)
 
@@ -893,8 +909,15 @@ is the normal state, so it would show a false "needs you" banner a minute after 
 reply. A command holding `{` and a quote always prompts, rules or not, so patches go in
 as YAML (§5.2). Nothing approves tool calls automatically.
 
-**Commands from repo files (G21):** they run only if their sha256 is in
-`approvals.json`. The UI shows the exact command for approval.
+**Commands (G21):** a `command_passes` detector (and, from Phase 4, a `done_when`
+check) runs a command only if its sha256 is in `approvals.json`. Until then its state is
+`unknown` ("needs approval"). The page shows each pending command exactly, with the file
+it comes from, and approval comes only from there (`approve-command`). No CLI command
+approves: the agent's own commands run without a prompt (above), so a CLI approval
+would let any repo file run anything. This holds for the shipped library too, since a
+fixed command such as `npm test` still runs scripts the repo defines; the shipped
+concerns therefore use no `command_passes` (a test checks it). *(G21 as changed
+while splitting Phase 2; built in T2.4.)*
 
 **Footprint (G20):** the server makes no outbound network calls (a test asserts that
 nothing in `scripts/` imports `http.request`/`fetch` for non-localhost URLs). Writes

@@ -84,10 +84,13 @@ export const COMMANDS = Object.freeze([
     name: 'archive', args: '<node-id> [--check] [--json] [--dir path]', summary: "move a done leaf's finished records to archive/", task: 'T0.5',
     run: async (argv) => (await import('./commands/archive.js')).run(argv),
   },
-  { name: 'concerns', args: '[--moment m] [--node id] [--json]', summary: 'ranked, unhandled concerns with evidence', task: 'T2.4' },
-  { name: 'detect', args: '<concern-id>', summary: "run one concern's detectors", task: 'T2.3' },
+  { name: 'workflow', args: '[id]', summary: 'list the workflows, or print one recipe', task: 'T2.1' },
+  { name: 'answer', args: '<question-id> <choice>', summary: 'record an answer from the chat: an option key, accept or decline', task: 'T2.1' },
+  { name: 'research', args: '[words] [--json]', summary: 'find research notes, marked fresh or stale', task: 'T2.7' },
+  { name: 'concerns', args: '[--moment m] [--node id] [--json]', summary: 'ranked, unhandled concerns with evidence', task: 'T2.5' },
+  { name: 'detect', args: '<concern-id> [--json]', summary: "run one concern's detectors", task: 'T2.4' },
   { name: 'templates', args: '[name]', summary: 'question and visual template formats', task: 'T1.6' },
-  { name: 'render-context', args: '<node-id>', summary: 'minimal context bundle for work on a node', task: 'Phase 2' },
+  { name: 'render-context', args: '<node-id>', summary: 'minimal context bundle for work on a node', task: 'T2.8' },
 ]);
 
 /** @returns {string} the skill version from its package.json */

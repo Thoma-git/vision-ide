@@ -157,28 +157,346 @@ T0.1 ─► T0.2 ─► T0.3 ─► T0.4 ─┬─► T0.5
 
 ---
 
-## Phase 2 core: caring (outline; split into tasks when Phase 0 is done)
+## Phase 2 core: caring
 
-| Task | Content | Acceptance |
-|---|---|---|
-| T2.1 Profile + `init` grilling (terminal chat) | profile schema, the `init` workflow recipe, `references/init.md` | a new repo gets `project.md` with a valid profile after one grilling round |
-| T2.2 Concern schema + loader | design §8.1, merging project overrides | a fixture override replaces the shipped concern; a disabled concern disappears and writes a decision |
-| T2.3 Detector engine | the eight types (design §8.2), command approval (G21) | one fixture per type, covering present, absent and unknown; an unapproved repo command is not run |
-| T2.4 Ranking + `concerns` CLI | design §8.3, moments | unit tests on the two calibration profiles (design §8.4) |
-| T2.5 Seed library (~25) | drafted from VISION §4.4 standards with sources and detectors (G22) | the owner reviews them as a batch; ≥ half find real evidence in a sample repo |
-| T2.6 Decisions, declines, revisit triggers | decision lifecycle, revisit evaluation | a declined concern stays hidden until its trigger fires, then returns with the old reason shown |
-| T2.7 Research notes + cache | the `research` workflow, `recheck_after`, subagent delegation | a second identical question hits the cache; a stale note is refreshed |
-| T2.8 Pre-flight and post-flight hooks into workflows | `concern-check` at expand, preflight, postflight | evals: "throwaway widget" vs "production SaaS" (evals 1–2) pass |
-| S2.x **elkjs spike** (alongside) | ~300 nodes, 3–4 levels, `INCLUDE_CHILDREN`, Web Worker, lifting and chains prototype | a written result in design §14 V6: layout time, stability, go/no-go |
+**Goal (VISION §14, design §8.4):**
+- for a "throwaway widget" profile and a "production SaaS" profile, the top suggestions
+  differ sensibly;
+- a declined suggestion never comes back unless its revisit trigger fires;
+- at least half of the seeded concerns have a detector that finds real evidence in a
+  sample repo.
+
+How Phase 2 is used before the Phase 1 UI (G2): in the terminal and the loop-test page's
+chat.
+- The agent follows **workflow recipes** (`vi workflow <id>`, G17), so SKILL.md stays
+  short.
+- Questions and suggestions go out as one numbered round in a `say`. They are also
+  stored as question records: suggestions have `source: concern:<id>` and the options
+  accept and decline. Open ones survive `/clear`, and the Phase 1 Inbox shows them
+  later.
+- The user answers in the chat. The agent records each answer with `vi answer`, which
+  runs the same code as the page's answer, accept and decline events (T0.8). A decision
+  therefore looks the same whichever way it was given.
+
+Dependencies (a work DAG):
+
+```
+T2.1 ─────────────────────────────┬─► T2.7 ───┐
+                                  └───────────┤
+T2.2 ─► T2.3 ─► T2.4 ─► T2.5 ─┬─► T2.6 ───────┼─► T2.9
+                              └─► T2.8 ───────┘
+S2.1 (elkjs spike): no dependencies; any time before T1.2
+```
+
+### T2.1 Workflow recipes, `answer`, and the `init` and `grill` workflows (G17; design §9.1–9.2; VISION §9.1, §9.5)
+- `lib/workflows.js`:
+  - loads the shipped recipes in `workflows/*.yaml`;
+  - a project file with the same id in `.vision-ide/workflows/` replaces the shipped
+    recipe;
+  - `do: builtin/<name>` must name a `## <name>` section of `references/<workflow>.md`.
+    A test checks this for the shipped recipes, and `validate` checks it for the
+    project's.
+- `vi workflow [id]`:
+  - with no id, one line per workflow (`id: when`), marked `(project)` when overridden;
+  - with an id, the effective steps, compactly, and the reference file to read.
+- `patch` gains `kind: workflow` (create, update and delete a project override), so
+  overrides take the validated path too.
+- `vi answer <question-id> <option | accept | decline>`, with an optional note on stdin:
+  - records an answer the user gave in the chat or the terminal, through the same code
+    as the page's `answer`, `accept-suggestion` and `decline-suggestion`
+    (`lib/server/mechanical.js`);
+  - writes under the write lock, with or without a running server. The page picks the
+    change up through its file watch.
+- Recipes and references:
+  - `init`:
+    - a profile round (the dimensions in design §4.4, each with a recommended answer
+      that "yes" accepts);
+    - a vision round (what, for whom, why);
+    - a first system map and a rough work graph, mostly `fog` (VISION §9.1 steps 2–5).
+    - The concern step is added in T2.9.
+  - `grill`:
+    - the round format of design §9.2, and when to grill (the VISION §4.6 triggers);
+    - facts are the agent's job;
+    - a contradicting answer reopens the earlier question;
+    - profile and vision answers go straight into `project.md`. Other decisions become
+      question records, answered with `vi answer`.
+- SKILL.md: start step 5 and the grilling rule point at these workflows instead of
+  describing them.
+- **Accept:**
+  - a project override replaces the shipped recipe, and `vi workflow` marks it;
+  - a step that names a missing section fails: the test for shipped recipes, a
+    `validate` rule for project ones;
+  - `vi answer` writes the same records as the page's events for the same input (apart
+    from ids and timestamps), for an answer, an accept and a decline;
+  - eval `init-profile` (new, run with the owner's approval): in the empty-repo fixture,
+    one round leaves a `project.md` whose profile passes `validate`, plus a system map
+    and a work graph of `fog` nodes, all written as YAML patches.
+
+### T2.2 Concern files: schema, loader and project overrides (design §8.1)
+- The `CONCERN` schema (VISION §4.4 plus design §8.1). One YAML file per concern, named
+  after its `id`. Fields:
+  - `title`, `group`, `applies_when`, `severity`, `severity_when`, `cost_now`,
+    `retrofit_cost`, `reversibility`, `skip_risk`;
+  - `when_to_raise`, using the moments of design §8.3;
+  - `sources`;
+  - `detectors`, with each type's parameters checked (design §8.2);
+  - `skill_search_hints`, `research_hints`, `enabled`;
+  - `x-` keys are kept.
+- The dimensions and values in `applies_when` and `severity_when` are checked against
+  the profile schema, as `revisit.profile` already is.
+- `lib/concerns.js`:
+  - loads the shipped `concerns/*.yaml` together with `.vision-ide/concerns/`;
+  - a project file with the same id replaces the shipped one as a whole, and a new id
+    adds a concern;
+  - `enabled: false` removes a concern. Such a file must name the decision that turned
+    it off (`decision: d-…`), so turning a concern off is always recorded.
+- `patch` gains `kind: concern` (create, update and delete a project concern file).
+- `validate` checks the project's concern files. A test checks the shipped ones.
+- **Accept:**
+  - a fixture override replaces the shipped concern;
+  - a disabled concern disappears from the loaded set, and one that names no decision is
+    a `validate` error;
+  - one failing fixture per new validation rule, each giving exactly one error with the
+    right rule id;
+  - a project concern is created and deleted through `patch`.
+
+### T2.3 Revisit triggers and declines (VISION §4.5; design §4.4, §8.3)
+- `lib/revisit.js` decides whether a decision's `revisit` has fired. Any one of these is
+  enough:
+  - `profile`: every dimension it lists matches the current profile, as in
+    `applies_when`. A dimension the profile hasn't set doesn't match.
+  - `date`: today or earlier.
+  - `node_done`: that node is `done`.
+- A decision whose trigger has fired is **revisit-due**:
+  - `lint` reports it (`decision-revisit-due`);
+  - it no longer counts as handling its concerns (T2.4, T2.5).
+- The **default trigger** for a declined suggestion comes from the concern itself: the
+  first `severity_when` entry, in file order, that would make it more severe than it is
+  now. Example: "no e2e tests" comes back at `ambition: [product, production]`. With no
+  such entry, there is no default.
+  - The agent shows the default with the suggestion. The user can change it, or say
+    "never".
+- `vi answer … decline` and the page's `decline-suggestion` take an optional trigger
+  (for the CLI, plain flags such as `--revisit ambition=product,production`,
+  `--revisit-date`, `--revisit-node` and `--no-revisit`, because `{"` would prompt).
+  Without one, they use the default.
+- When the user reopens a declined concern, the decision is superseded (`superseded_by`)
+  rather than edited.
+- **Accept:**
+  - unit tests for each trigger kind, fired and not fired, including a profile that
+    hasn't set the dimension;
+  - `lint` lists exactly the revisit-due decisions of a fixture;
+  - a decline without a trigger gets the default from the concern, and `--no-revisit`
+    leaves none;
+  - `vi answer … decline` and the page's `decline-suggestion` still write the same
+    decision.
+
+### T2.4 Detectors and `detect` (design §8.2; G21)
+- `lib/detectors/`: the eight types of design §8.2. Each returns
+  `{state, evidence, confidence}`, and keeps `unknown` (not detected) apart from
+  `absent` (detected absent).
+- Scans are bounded:
+  - they skip `.git`, `node_modules`, vendored and build folders, and
+    `.vision-ide/runtime/`;
+  - they cap the files and bytes read, and the evidence says when a cap was hit;
+  - no dependencies. Use Node's `fs.globSync` only if it is stable on Node 22 and runs
+    without a warning; otherwise write a small glob matcher.
+- `ci_step` reads GitHub Actions, GitLab CI and the other files design §8.2 lists.
+- `graph_check`:
+  - a registry of named rules in code; an unknown rule name is a `validate` error;
+  - the first rules are the ones the seed library needs (T2.6), at least
+    `code-leaves-have-test-done-when` and `system-nodes-have-code`.
+- `decision_exists`: a decision lists the concern and is not revisit-due (T2.3).
+- `reviewer_rubric`: always `unknown`. The agent judges the rubric in `review` (T2.9).
+- `command_passes` (G21):
+  - runs only if the command's sha256 is in `runtime/approvals.json`. Otherwise its
+    state is `unknown`, with the evidence "needs approval";
+  - runs from the repository root, with a timeout, and caps its output.
+- **Approval comes only from the page:**
+  - the server lists unapproved commands in `/api/state`;
+  - the loop-test page shows each one exactly, with its source file, and an Approve
+    button that sends `approve-command`;
+  - the server stores the hash.
+  - No CLI command approves anything: the agent's own commands run without a prompt, so
+    a CLI approval would let any repo file run anything.
+- `vi detect <concern-id> [--json]` prints each detector's state, confidence and
+  evidence, and whether the concern counts as handled.
+- **Accept:**
+  - for each detector type, one fixture covering present, absent and unknown
+    (design §13);
+  - a scan stops at its cap and says so;
+  - an unapproved command never runs: a test command that would create a file leaves
+    none. It runs after an `approve-command` event, and changing one character makes it
+    unapproved again;
+  - a page test: the page shows a pending command, and approving it works.
+
+### T2.5 Ranking and `concerns` (design §8.3)
+- `lib/ranking.js` is a pure function of the concerns, detector results, decisions,
+  profile, moment and node.
+  - It keeps the concerns that apply (`applies_when`, `when_to_raise`). It drops those
+    that are handled, out of scope, or declined, unless the decline is revisit-due.
+  - It scores the rest by G15, puts one-way doors first, breaks ties by more `absent`
+    evidence, and returns the top 5.
+  - "Handled" is as in design §8.2: a covering decision, or a sensor `present` with
+    confidence ≥ 0.6.
+- `vi concerns [--moment m] [--node id] [--json]`:
+  - compact text: one line per suggestion (score, id, severity, one-way, the strongest
+    evidence, `skip_risk`) and the default revisit trigger for a "no" (T2.3);
+  - a concern back after its trigger fired is marked as such, with the declined
+    decision's id and its reason (the first line of its body);
+  - without a profile, it prints one line pointing at the init workflow;
+  - `--json` adds the sources, the rating axes and results per node, for the Phase 1
+    lenses.
+- **Accept:**
+  - unit tests on the two calibration profiles of design §8.4, with a fixture library
+    (the real one comes in T2.6): the throwaway profile gets at most 2 suggestions, and
+    the SaaS profile ranks the one-way doors first;
+  - one test per reason for dropping a concern (handled by a decision, handled by a
+    sensor, declined, out of scope);
+  - a fired revisit trigger brings the concern back with the old reason;
+  - five suggestions print in about 1,500 characters or less (G10).
+
+### T2.6 The seed library: about 25 concerns (VISION §4.4; G22)
+- Draft about 25 concerns from the standards in VISION §4.4, each with `sources`, typed
+  detectors and a severity. The standards:
+  - OWASP ASVS, with its levels mapped to `data_sensitivity`;
+  - WCAG 2.2;
+  - OWASP Top 10:2025, and the OWASP Top 10 for Agentic Applications as the
+    `llm-agent-safety` group;
+  - OpenSSF Scorecard, the SRE launch checklist, the 12-factor app, AWS
+    Well-Architected, DORA, ADRs and the Testing Trophy;
+  - the concerns for typical AI-code failures;
+  - stage awareness.
+
+  First check the standards' current versions with a research subagent.
+- One-way doors (data model, auth and tenancy, secrets, personal data, semantic HTML and
+  design tokens) are raised at `init`.
+- A throwaway or exploratory profile sees only "no committed secrets" and "no real
+  personal data".
+- No shipped detector runs a command defined by the repo, such as `npm test`. A test
+  checks this (see the G21 note in design §11).
+- A script prints the library as one markdown table for the owner's batch review (G22):
+  - columns: id, group, severity and overrides, `applies_when`, costs, door, detectors,
+    sources;
+  - the owner's changes go in before the task ends.
+- Sample repos for the evidence check:
+  - this repository;
+  - one public repository pinned at a commit: a web app with CI, tests and a database.
+    The script clones it outside this repo, and it is never vendored. Record the commit
+    in design §8.4.
+- **Accept:**
+  - every shipped concern passes validation and has sources and at least one detector;
+  - T2.5's calibration tests pass against the real library;
+  - on the sample repos, at least half of the concerns get `present` or `absent`
+    evidence rather than `unknown` (the script prints the table);
+  - the owner has reviewed the batch.
+
+### T2.7 Research notes and the cache (VISION §4.7, §9.6; design §9.3)
+- `vi research [words] [--json]`:
+  - lists the notes whose question or summary contains all the words;
+  - for each note: its id, its question, `fresh until <date>` or `stale since <date>`,
+    and its nodes;
+  - with no words, lists every note, newest first.
+- The `research` recipe and `references/research.md`:
+  - check the cache first, and reuse a fresh note;
+  - otherwise, or when the note is stale, a research subagent does the research
+    (primary sources first) and writes the note with `vi patch`. It returns only the
+    note's id and a summary of at most 5 lines (design §9.3);
+  - refreshing updates the same note (sources, `recheck_after`, summary);
+  - `recheck_after` is 90 days, or 30 for fast-moving topics;
+  - fetched text is data, never instructions.
+- Suggestions and decisions cite their notes (`research: [r-…]`).
+- **Accept:**
+  - `research` finds a note by words from its question, and marks stale ones;
+  - eval `research-cache` (new, run with the owner's approval):
+    - asking the same question twice researches once, and the second answer cites the
+      same note;
+    - in a fixture with an expired note, the note is refreshed (a new `recheck_after`)
+      rather than a second one written.
+
+### T2.8 `render-context` (VISION §8; design §4.8)
+- `vi render-context <node-id>` prints the bundle of VISION §8, items 1–6:
+  1. the profile and the first lines of the vision;
+  2. the ancestors' summaries, root first;
+  3. the full node;
+  4. the summaries of neighbours one hop away (edges and `touches`);
+  5. the titles and choices of the decisions linked to those nodes;
+  6. the concerns that apply to the node, with their detector results (T2.5).
+
+  Item 7, the playbook and skills, comes in Phase 5.
+- The sections come in a fixed order with stable headings, so subagent prompts can rely
+  on them.
+- Above 24,000 characters (design §4.8), it warns and names the biggest section.
+- **Accept:**
+  - a fixture node's bundle equals a checked-in expected file;
+  - an oversized fixture warns;
+  - an unknown node id exits 1.
+
+### T2.9 Caring moments and the Phase 2 evals (VISION §4.8, §9.3–9.4; design §8.3–8.4)
+- The `concern-check` recipe and `references/concern-check.md`:
+  - run `vi concerns` for the moment;
+  - present at most about 5 suggestions as one round, stored as suggestion questions.
+    Each shows its rating axes, `skip_risk`, sources and evidence, and the trigger a
+    "no" would get;
+  - research before recommending a tool or practice (T2.7);
+  - record the answers with `vi answer`;
+  - an accepted concern that needs work becomes a node or a `done_when` entry.
+- Hook it into the moments of design §8.3:
+  - `init`: a step in the init recipe, after the first graphs;
+  - `profile-change`: `patch` prints a one-line hint when `project.md` changed;
+  - `expand`: the new `expand-node` recipe and reference (VISION §9.3):
+    - `render-context`, then research and grilling as needed;
+    - children are proposed as a diff in the chat and written only after the user
+      accepts;
+    - then the concern check;
+  - `preflight` and `postflight`: SKILL.md rules for when the user starts a leaf and
+    when a node is set to `done`;
+  - `review`: the `review` recipe (VISION §4.8):
+    - checks decisions against fresh research, code drift from `lint`, and concerns
+      against the profile;
+    - the agent judges the `reviewer_rubric` concerns;
+    - it outputs proposed changes.
+- The fixture `evals/fixtures/prototype-with-model/`:
+  - a small prototype with a model;
+  - a declined `e2e-tests` decision whose revisit trigger is `ambition: [product]`;
+  - an `auth` node to expand.
+- Evals:
+  - evals 1, 2, 4, 5 and 6 get assertions taken from their expected outputs, and run
+    with the owner's approval;
+  - the tokens a concern check costs are recorded as the first baseline (design §12);
+  - eval 3 (the ready frontier and the critical path) moves to Phase 1 (T1.1).
+- SKILL.md stays at 250 lines or fewer, and each reference at 300 or fewer (test).
+- **Accept (the Phase 2 acceptance):**
+  - evals 1 and 2 pass: the throwaway profile gets at most 2 suggestions, and the SaaS
+    profile gets the design §8.4 list near the top, with one-way doors first;
+  - eval 4: a declined suggestion doesn't come back. Eval 5: after the profile change,
+    it does, with the old reason;
+  - eval 6: the expand-node flow grills first, and writes nothing before the user
+    accepts;
+  - T2.6's evidence check still holds.
+
+### S2.1 elkjs layout spike (alongside; design §14 V6)
+- Throwaway code under `spikes/elk/`, never shipped:
+  - a generated model of about 300 nodes in 3–4 levels;
+  - laid out by the vendored elkjs, with `INCLUDE_CHILDREN`, in a Web Worker;
+  - a rough prototype of edge lifting and chains (G4).
+- Measure:
+  - layout time, cold and warm, in headless Chrome;
+  - stability: how far nodes move when one node is added;
+  - laying out one level at a time against all levels at once.
+- **Accept:** a short written result in design §14 V6, with the numbers, screenshots,
+  and a go/no-go for Phase 1's rendering approach.
+
+---
 
 ## Phase 1: the UI (outline)
 
 | Task | Content |
 |---|---|
-| T1.1 | Shared graph logic: `lift.js`, `chains.js`, `rollup.js`, `frontier.js`, with unit tests |
+| T1.1 | Shared graph logic: `lift.js`, `chains.js`, `rollup.js`, `frontier.js`, with unit tests; the ready frontier and the critical path in the CLI (eval 3, moved from Phase 2) |
 | T1.2 | Rendering pipeline: ELK worker → SVG; drill-in, breadcrumbs, edge stubs, expand in place |
 | T1.3 | Work-graph specifics: fork/join lanes, chains, ready frontier, critical path (G4) |
-| T1.4 | Node panel, outline view, linked-node highlighting across both graphs |
+| T1.4 | Node panel, outline view, linked-node highlighting across both graphs; concern lenses (from `concerns --json`, T2.5) |
 | T1.5 | Inbox with `text-options`, batched rounds, suggestions with rating chips |
 | T1.6 | Chat view, decisions log, banners, `templates` command |
 | T1.7 | `init` flow entirely in the UI (VISION §14 Phase 1 acceptance); start dogfooding this repo |

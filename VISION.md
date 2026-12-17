@@ -1060,10 +1060,13 @@ owner has used v1:
   never changes the permission mode. Approving from the UI through a `PermissionRequest`
   hook is a possible later opt-in.
 - **Commands stored in repo files** `[DECIDED]` *(G21)*. `command_passes` detectors and
-  `done_when` checks are shell commands, and a cloned repo could plant one. Commands from
-  the skill's own concern library run freely. Commands from `.vision-ide/` run only after
-  the user has approved each one once in the UI. Approvals are stored in `runtime/` by
-  content hash, so any change to a command asks again.
+  `done_when` checks are shell commands, and a cloned repo could plant one. Every such
+  command, including any from the skill's own library, runs only after the user has
+  approved it once in the UI. Even a fixed command like `npm test` runs scripts the repo
+  defines, and the skill's own commands run without a prompt, so nothing else stands in
+  the way. The shipped concerns use no commands. Approval comes only from the page,
+  never from a CLI command. Approvals are stored in `runtime/` by content hash, so any
+  change to a command asks again.
 - **Small footprint**: see §2 principle 15 *(G20)*.
 
 ---
@@ -1276,10 +1279,11 @@ disagree, this log wins.
 | G18 | `/vision-ide` starts the server detached or reuses a running one (`runtime/server.json`), opens the default browser, prints the URL; `stop` ends it. | §7.1, §12 |
 | G19 | **Permissions:** `allowed-tools` pre-approves only the skill's own CLI (pattern verified in Phase 0); since that grant ends at the user's next terminal message, `init --settings` offers the same rule and the banner hook in `.claude/settings.local.json`, with consent (T0.10). A `Notification` hook (`permission_prompt`, `elicitation_dialog`; `idle_prompt` dropped in T0.10, since waiting idle is the loop's normal state) shows a UI banner, plus an optional desktop notification. The user approves in the terminal. The skill never changes the permission mode. Approving from the UI via `PermissionRequest` = possible later opt-in. | §11 |
 | G20 | **Small footprint principle** (§2 p15). | new |
-| G21 | Shell commands from `.vision-ide/` (`command_passes`, `done_when`) run only after one-time approval in the UI, stored in `runtime/` by content hash. Commands from the shipped library run freely. | §11 |
+| G21 | Shell commands (`command_passes`, `done_when`) run only after one-time approval in the UI, stored in `runtime/` by content hash. **Changed 2026-12-17 (Phase 2 split):** this now covers the shipped library too, since `npm test` runs whatever the repo defines; the shipped concerns use no commands, and only the page can approve. | §11 |
 | G22 | The implementing agent drafts the ~25 starting concerns from the §4.4 standards; the owner reviews them as one batch. Shipped in the skill's `concerns/`; projects add or override in `.vision-ide/concerns/`. | §4.4 |
 | G23 | Repo layout: `skills/vision-ide/` (SKILL.md, references, scripts, assets, concerns, templates, workflows), `.claude-plugin/plugin.json` at the root, `test/` and `evals/` at the root, dev symlink into `~/.claude/skills/`. | §12 |
 | G24 | **Mechanical UI edits skip the agent:** the server applies moves, renames, text edits, suggestion accept/decline (writing the decision) and command approvals through the same validated `patch` path under a write lock. The agent gets a compact summary at its next wake-up. Only judgment events wake it. | §5.2 |
 | G25 | Phase 5 direction (revisit after use): playbook = notify + one-click undo, numbered deltas with provenance, ≤ ~200 lines; toolbox = committed lockfile compatible with `skills-lock.json`, files cached outside host-scanned folders, checked by hash, injected per step, max 2–3 per step; every install/upgrade needs explicit approval with the vetting report. | §10.6, §15 Q8 |
 | G26 | Testing: `node:test` unit tests for deterministic code; skill-creator evals (with vs without the skill) from each phase's acceptance criteria; this repo's own roadmap in `.vision-ide/` from Phase 1; the adopt check on a well-known public repo (the owner named none). | §14 |
 | G27 | **Reconciliations made while writing this up** (not asked explicitly; flag if wrong): (1) `owner` in frontmatter is the *assignee* (human or agent), while the live claim (which session) is runtime-only, reconciling G5 and G14. (2) `blocked`, `in-progress` and `review` are display states, not stored statuses. (3) The server runs detached via `serve`; the Monitor runs `listen`, a light client of the server. | §5.1, §7.1 |
+| G28 | **Declines come back when the stakes rise** (Phase 2 split, 2026-12-17): a declined suggestion's default revisit trigger is the concern's first `severity_when` entry that would make it more severe (e.g. "no e2e tests" returns at `ambition: [product, production]`). The suggestion shows it, and the user can change it or say "never". | §4.4, §4.5 |
