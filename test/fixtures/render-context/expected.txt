@@ -1,0 +1,81 @@
+# Context for node recipe-form: Recipe form
+
+## Project
+ambition: personal-tool
+lifespan: years
+audience: me
+data_sensitivity: none
+platforms: web
+stack: typescript, react, node, sqlite
+
+Vision (the first lines of .vision-ide/project.md):
+```markdown
+# Recipe box
+Our family recipes in one place: add one in a minute, find it by an ingredient, and cook
+from a phone propped up on the counter.
+Out of scope: sharing outside the family, meal plans, shopping lists.
+It runs on the home server; nobody else uses it.
+## Later
+```
+(more in the file)
+
+## Ancestors
+- frontend: Frontend (specified). The screens of the web app, one leaf per screen.
+
+## Node
+.vision-ide/work/frontend/recipe-form/node.md:
+```markdown
+---
+id: recipe-form
+title: Recipe form
+graph: work
+status: ready
+summary: Build the recipe editor's form, with checks on every field and a photo upload.
+type: task
+mode: afk
+tags: [ux]
+edges:
+  - {to: recipe-list, kind: informs}
+touches: [recipe-editor, api]
+done_when:
+  - A recipe with a title, 2 ingredients and 3 steps saves and shows on its page
+  - Empty or too long fields show a message next to the field
+  - {cmd: npm test}
+decisions: [d-20261205-g7h8]
+---
+
+Fields: title (required, at most 120 characters), ingredients (a list: amount, unit,
+name), steps (a list of text), one photo (optional, JPEG or PNG, at most 5 MB).
+
+The same form adds and edits: editing loads the recipe first. Save sends the whole recipe
+to the API; the server checks it again.
+```
+
+## Children
+none: a leaf
+
+## Neighbours
+- recipe-list: Recipe list (fog; this informs).
+- recipe-editor: Recipe editor (sketched; this touches). The form to add or change a recipe: title, ingredients, steps and a photo.
+- api: API server (sketched; this touches). A small Node server: recipes as JSON, photos on disk.
+- schema: Database schema (done; frontend depends-on). Tables for recipes, ingredients and steps, with migrations.
+- photos: Photo storage (ready; informs this). Decide where photos live and how big they may be.
+
+## Decisions
+- d-20261201-a1b2 (accepted; nodes: db): SQLite in one file. Chosen: SQLite through better-sqlite3. Research: r-20261130-p3q4.
+- d-20261203-e5f6 (accepted; nodes: recipe-list): Endless scrolling on the list.
+- d-20261205-g7h8 (accepted; nodes: recipe-form): Forms with react-hook-form. Chosen: react-hook-form, with zod schemas shared with the API.
+- d-20261206-j9k0 (accepted; nodes: frontend): Accepted: Write automated tests from the start?
+- d-20261207-m1n2 (declined; whole project): Declined: Run the tests in CI on every push? Back when audience is team or public.
+Why each was decided: .vision-ide/decisions/<id>-*.md
+
+## Concerns
+Open, best first:
+- data-model-migrations (medium, one-way): Hand-edited schemas drift between machines, and a bad change can't be rolled back. Seen: absent: nothing matches **/migrations/**|**/migrate/**|**/alembic/versions/*|**…
+- no-real-personal-data (medium): Real names and emails in fixtures or demos leak with the first shared link or public repo. Seen: absent: no line of package.json matches /"(@faker-js/faker|faker|chance|fishery…
+- dependency-vetting (medium): A hallucinated or look-alike package name installs an attacker's code on every machine and server. Seen: absent: nothing matches .github/dependabot.yml|.github/dependabot.yaml|renovate…
+- duplication-check (medium): Agents re-implement helpers that already exist, so every fix must be made in several places. Seen: absent: nothing matches .jscpd.json|.jscpdrc|.jscpdrc.json|sonar-project.proper…
+- error-handling-policy (medium): Swallowed errors hide failures; users get blank screens or wrong data instead of a message. Seen: present: no line of 3 files matching **/*.{js,jsx,ts,tsx,mjs,cjs,vue,svelte,ast…
+Also open: config-in-env (low), architecture-map (low), small-batches (low).
+Decided: automated-tests (accepted in d-20261206-j9k0), ci-with-tests (declined in d-20261207-m1n2).
+Found in the code: lint-and-types, no-committed-secrets, run-instructions.

@@ -68,7 +68,7 @@ import { concernDecisions, describeRevisit } from './revisit.js';
  * @property {Back | null} back
  * @property {Data | null} ifDeclined    the revisit trigger a "no" gets by default (G28)
  */
-/** @typedef {{ id: string, reason: DropReason, detail: string }} Dropped */
+/** @typedef {{ id: string, reason: DropReason, detail: string, decision?: string }} Dropped  `decision`: the decision in force that settled it */
 /** @typedef {{ suggestions: Suggestion[], more: Suggestion[], dropped: Dropped[] }} Ranking */
 
 export const WEIGHTS = Object.freeze({ low: 2.5, medium: 5, high: 7.5, critical: 10 });
@@ -161,7 +161,7 @@ export function rankConcerns({ concerns, results, index, revisit, moment, node, 
     const { live, due } = concernDecisions(index, c.id, revisit, covers);
     if (live.length) {
       const d = live[0];
-      dropped.push({ id: c.id, reason: d.data.status === 'declined' ? 'declined' : 'handled', detail: `${d.data.status} in ${d.id}` });
+      dropped.push({ id: c.id, reason: d.data.status === 'declined' ? 'declined' : 'handled', detail: `${d.data.status} in ${d.id}`, decision: d.id });
       continue;
     }
     const all = (results.get(c.id) ?? []).filter((r) => r.type !== 'decision_exists');

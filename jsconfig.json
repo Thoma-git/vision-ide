@@ -21,6 +21,7 @@
   ],
   "exclude": [
     "skills/vision-ide/assets/vendor/**",
+    "test/fixtures/**",
     "node_modules"
   ]
 }

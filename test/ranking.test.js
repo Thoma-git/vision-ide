@@ -155,7 +155,7 @@ test('a fired revisit trigger brings the concern back with the old reason', (t) 
   /** @param {string} date */
   const declined = (date) => decision('d-20261201-dddd', 'declined', { concerns: ['backups'], revisit: { date } }, '\nNo customers yet; backups later.\n\nThe provider snapshots daily.');
   const before = rank(model(t, SAAS, declined('2027-06-01')), { moment: 'init' });
-  assert.deepEqual(before.dropped.find((d) => d.id === 'backups'), { id: 'backups', reason: 'declined', detail: 'declined in d-20261201-dddd' });
+  assert.deepEqual(before.dropped.find((d) => d.id === 'backups'), { id: 'backups', reason: 'declined', detail: 'declined in d-20261201-dddd', decision: 'd-20261201-dddd' });
 
   const after = rank(model(t, SAAS, declined('2026-12-01')), { moment: 'init' });
   const back = [...after.suggestions, ...after.more].find((s) => s.id === 'backups');

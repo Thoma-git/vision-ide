@@ -105,7 +105,10 @@ export const COMMANDS = Object.freeze([
     run: async (argv) => (await import('./commands/detect.js')).run(argv),
   },
   { name: 'templates', args: '[name]', summary: 'question and visual template formats', task: 'T1.6' },
-  { name: 'render-context', args: '<node-id>', summary: 'minimal context bundle for work on a node', task: 'T2.8' },
+  {
+    name: 'render-context', args: '<node-id> [--dir path]', summary: 'everything an agent needs to work on one node, in fixed sections', task: 'T2.8',
+    run: async (argv) => (await import('./commands/render-context.js')).run(argv),
+  },
 ]);
 
 /** @returns {string} the skill version from its package.json */

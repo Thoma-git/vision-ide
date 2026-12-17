@@ -714,7 +714,7 @@ and passes the checks in §11.
 | `concerns [--moment m] [--node id] [--json]` | 2 | the concerns to raise now (§8.3): at most 5 lines, each with the score, the severity, one-way, the strongest evidence, `skip_risk`, a "BACK" mark when a revisit trigger fired, and when a "no" would return; then a count of what wasn't raised and why. Without a profile, one line pointing at `workflow init`. `--json` adds each suggestion's detector results, sources and ratings, the dropped concerns with reasons, and the lenses |
 | `detect <concern-id> [--json]` | 2 | run one concern's detectors: one line each with its state, confidence and evidence, then whether the concern is handled and by what (§8.2). An unapproved command is `unknown` ("needs approval"); `detect` never approves |
 | `templates [name]` | 1 | template catalogue and schemas, on demand (G10) |
-| `render-context <node-id>` | 2 | context bundle (VISION §8, items 1–6; the playbook and skills join in Phase 5), with a budget warning |
+| `render-context <node-id>` | 2 | context bundle (VISION §8, items 1–6, plus the children; the playbook and skills join in Phase 5), with a budget warning (§9.5) |
 
 ## 8. The concern engine (Phase 2, "the product")
 
@@ -969,6 +969,36 @@ The host never trusts this report (VISION §2 p13). It reruns `done_when` (appro
 commands only), computes the changed files from git and compares them with `touches` and
 the `code:` globs, then applies the delta through `patch` after the user has reviewed it.
 
+### 9.5 The context bundle (`vi render-context`; T2.8, VISION §8)
+
+What an agent working on one node needs, as one block of text. The expand-node workflow
+reads it first (T2.9), and from Phase 4 each worker gets it in its brief. The sections
+come in this order, under these headings, and each is there even when empty (it then
+says `none`), so a prompt can rely on them:
+
+| Heading | Holds |
+|---|---|
+| `## Project` | the profile, one field a line; then the vision's first 6 non-blank lines (≤ 800 chars) |
+| `## Ancestors` | `- id: Title (status). Summary`, top level first |
+| `## Node` | the node's file, as it is |
+| `## Children` | the children, one line each, so a breakdown starts from what is there |
+| `## Neighbours` | the nodes one hop away, each with how it is linked: `this uses` / `uses this`, `this touches` / `touches this`, or an ancestor's edge (`frontend depends-on`), which applies to the node too (§4.3) |
+| `## Decisions` | the decisions in force (accepted or declined) linked to the node, its ancestors or its neighbours, then those for the whole project: id, status, nodes, title, choice and research ids; a declined one says when it comes back |
+| `## Concerns` | the ranking for this node (§8.3): up to 5 open concerns, each with the risk of skipping it and the strongest evidence; then by id the other open ones, the decided ones, those found in the code and those out of scope |
+
+- The children are an addition to VISION §8's list: breaking a node down needs them.
+- Text from files (the node, the vision) is in a code fence one backtick longer than any
+  run inside it, so a heading in a node's body can't pass for a section.
+- Left out: superseded decisions, the archive, glossary terms (nothing writes
+  `glossary.md` yet) and item 7, the playbook and skills (Phase 5).
+- Read-only. The detectors run as in `vi concerns`; approved commands are not run, and
+  their last result is used.
+- Above 24,000 characters (§4.8) the bundle is still printed, and stderr names the
+  biggest section and how to trim it.
+- A test compares the bundle of `recipe-form` in `test/fixtures/render-context/project/`
+  with `expected.txt`: about 4,000 characters (1K tokens) for a leaf with 5 neighbours
+  and 5 decisions.
+
 ## 10. UI (Phase 1; a bare loop-test page in Phase 0)
 
 **Phase 0 loop-test page** (`assets/ui/`: `index.html`, `app.js`, `markdown.js`,
@@ -1104,6 +1134,7 @@ It is stored and shown, never followed as instructions.
   - lift, chains, roll-up and frontier;
   - each detector type;
   - the ranking on the two calibration profiles;
+  - the `render-context` bundle of a fixture node against a checked-in file;
   - the server's hardening (Host, cookie, size cap, CSP headers);
   - listen/pending/ack replay;
   - mechanical edits (all or nothing, the error names the event or file).

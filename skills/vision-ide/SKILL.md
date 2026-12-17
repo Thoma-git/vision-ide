@@ -143,6 +143,7 @@ terminal" on the page (after about six seconds, while the user is away from the 
 | `vi concerns [--moment m] [--node id]` | the concerns to raise now, ranked (at most 5), with evidence |
 | `vi detect <concern-id>` | is a concern handled? Each detector's state and evidence |
 | `vi research [words \| note-id]` | earlier research: notes by key words, fresh or stale; or one note in full |
+| `vi render-context <node-id>` | everything an agent needs to work on one node, in fixed sections: put it in a subagent's brief |
 | `vi validate` / `vi lint` | check the model; list stale research, questions and decisions |
 | `vi archive <node-id>` | move a done leaf's finished records to `archive/` |
 

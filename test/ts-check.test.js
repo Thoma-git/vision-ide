@@ -10,11 +10,15 @@ import { fileURLToPath } from 'node:url';
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const OWN_CODE = ['skills/vision-ide/scripts', 'skills/vision-ide/assets/shared', 'skills/vision-ide/assets/ui', 'test'];
 
+/** Sample projects that tests read as data, not our code. */
+const FIXTURES = join(ROOT, 'test/fixtures');
+
 /** @param {string} dir @returns {string[]} */
 function jsFiles(dir) {
   if (!existsSync(dir)) return [];
   return readdirSync(dir).flatMap((entry) => {
     const full = join(dir, entry);
+    if (full === FIXTURES) return [];
     if (statSync(full).isDirectory()) return jsFiles(full);
     return /\.(m?js)$/.test(entry) ? [full] : [];
   });
