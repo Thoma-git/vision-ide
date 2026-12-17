@@ -15,6 +15,7 @@
   "include": [
     "skills/vision-ide/scripts/**/*",
     "skills/vision-ide/assets/shared/**/*",
+    "skills/vision-ide/assets/ui/**/*.js",
     "test/**/*"
   ],
   "exclude": [

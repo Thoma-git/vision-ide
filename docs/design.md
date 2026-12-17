@@ -653,6 +653,7 @@ and passes the checks in §11.
 | `GET /api/stream` | SSE. Frames: `hello` `{version, seq, agent, pending}`; `state` `{version}` (files changed); `events` `{seq, events: [{seq, type, wake, node, result?, summary?}]}`; `chat` `[{seq?, ts, from, node?, text}]`; `agent` (the status snapshot). A comment line every 25 s keeps it open |
 | `POST /api/events` | `[{type, node?, payload, batch?}]` (§6.1) → `{ok, seqs, results}`, or an error that changed nothing (§6.2) |
 | `GET /api/agent` | `{status, handled, listeners, declared, banner, updated}` |
+| `GET /api/chat` | `{entries}`: the last 200 chat entries, oldest first (the page's history) |
 | `POST /api/agent/ack` | `{seq}` → `{ok, …status snapshot}` |
 | `POST /api/agent/say` | `{text, node?, status?}` → `{ok, status}` |
 | `POST /api/agent/notify` | `{message}` → `{ok, status}` |
@@ -784,6 +785,22 @@ the `code:` globs, then applies the delta through `patch` after the user has rev
 
 ## 10. UI (Phase 1; a bare loop-test page in Phase 0)
 
+**Phase 0 loop-test page** (`assets/ui/`: `index.html`, `app.js`, `markdown.js`,
+`style.css`; plan T0.9). It proves the loop and nothing more:
+- the agent status, and the offline, "needs you in the terminal" and lost-connection
+  banners;
+- the chat: history from `/api/chat`, live entries from the stream, a send box; clicking
+  a node attaches it to the message;
+- a text outline of both graphs with each node's status and open questions, and whether
+  the files are valid. It reloads on every `state` frame.
+
+Agent replies go through `markdown.js`, which parses to a plain tree and builds DOM nodes
+with `textContent`: HTML in a reply stays text, and only http(s) and mailto links are
+made. No inline script, handler or style, so the CSP (§11) holds. The Phase 1 UI below
+replaces the page.
+
+**Phase 1:**
+
 - **Views**: system map, work graph, node panel, inbox, decisions, chat, and a
   keyboard-accessible **outline view** (also the fallback for large levels). Activity and
   toolbox views come later.
@@ -861,7 +878,13 @@ It is stored and shown, never followed as instructions.
   - each detector type;
   - the ranking on the two calibration profiles;
   - the server's hardening (Host, cookie, size cap, CSP headers);
-  - listen/pending/ack replay.
+  - listen/pending/ack replay;
+  - mechanical edits (all or nothing, the error names the event or file).
+- **Page tests** (`test/page.test.js`): a headless Chrome, driven over the DevTools
+  protocol with Node's own WebSocket (`test/browser.js`, no dependencies), with a
+  throwaway profile and background networking off. They fail on any script error or CSP
+  violation. They skip when no Chrome or Chromium is installed (`VISION_IDE_CHROME`
+  points at one).
 - **Behaviour evals** (skill-creator, `evals/evals.json`): with-skill vs without-skill
   runs on fixture repos, with assertions taken from each phase's acceptance criteria.
   The viewer is reviewed by the owner.

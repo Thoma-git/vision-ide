@@ -1,0 +1,89 @@
+// @ts-check
+// T0.9 acceptance (docs/plan.md), in a real (headless) browser: a sent chat message
+// appears in `pending`, a `say` reply appears on the page, and stopping the listener shows
+// the offline banner. Also: the outline, the terminal banner, history after a reload, the
+// lost-connection banner, and no script errors or CSP violations on the way.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { findChrome, launchChrome } from './browser.js';
+import { agent, CLI, cli, post, serve, startListen, waitFor } from './server-helpers.js';
+
+const chrome = findChrome();
+const skip = chrome ? false : 'no Chrome or Chromium found (set VISION_IDE_CHROME to run the page tests)';
+
+/** @param {string} id */
+const shown = (id) => `!document.getElementById(${JSON.stringify(id)}).hidden`;
+const STATUS = "document.getElementById('agent-status').dataset.status";
+
+test('the loop-test page: chat to pending, say to the page, offline and terminal banners', { skip }, async (t) => {
+  const { root, info } = serve(t);
+  const listen = startListen(t, root);
+  await waitFor(async () => (await agent(info)).listeners === 1, 3000, 'the listener');
+  const page = await launchChrome(t, /** @type {string} */ (chrome));
+  await page.open(info.url);
+
+  // The outline shows both graphs, and the agent is waiting.
+  await page.until(`${STATUS} === 'waiting'`);
+  await page.until("document.querySelectorAll('button.node').length === 12");
+  assert.match(await page.evaluate("document.getElementById('outline-system').textContent"), /Authentication.*backend-auth/);
+  assert.match(await page.evaluate("document.getElementById('outline-work').textContent"), /Login endpoints.*auth-login.*1 open question/);
+  assert.equal(await page.evaluate(shown('banner-offline')), false);
+
+  // A message about a node, sent from the page, is in `pending` and wakes the agent.
+  await page.evaluate(`document.querySelector('button.node[data-id="auth"]').click()`);
+  assert.equal(await page.evaluate("document.getElementById('context-node').textContent"), 'Auth (auth)');
+  await page.evaluate(`(() => {
+    document.getElementById('input').value = 'Hello from the browser';
+    document.getElementById('composer').requestSubmit();
+  })()`);
+  await waitFor(() => listen.lines().length === 1, 3000, 'the wake line');
+  assert.equal(cli('pending', '--dir', root).stdout, '#1 chat @auth: "Hello from the browser"\nwhen handled: vision-ide ack 1\n');
+  await page.until(`${STATUS} === 'working'`);
+  assert.equal(await page.evaluate("document.querySelectorAll('.msg-user').length"), 1, 'shown once, though it came back on the stream too');
+
+  // A `say` reply appears, rendered as markdown; HTML in it stays text.
+  assert.equal(cli('say', '--dir', root, '--node', 'auth', '**Passkeys** fit. <img src=x onerror="document.title=1">').status, 0);
+  await page.until("document.querySelector('.msg-agent strong')?.textContent === 'Passkeys'");
+  assert.equal(await page.evaluate("document.querySelectorAll('#messages img').length"), 0);
+  assert.match(await page.evaluate("document.querySelector('.msg-agent').textContent"), /<img src=x onerror="document.title=1">/);
+  cli('ack', '1', '--dir', root);
+  await page.until(`${STATUS} === 'waiting'`);
+
+  // Stopping the listener shows the offline banner.
+  listen.child.kill('SIGTERM');
+  await page.until(`${shown('banner-offline')} && ${STATUS} === 'offline'`);
+
+  // A Notification hook shows the terminal banner.
+  const input = JSON.stringify({ message: 'Claude needs your permission to use Bash', cwd: root });
+  assert.equal(spawnSync(process.execPath, [CLI, 'notify', '--hook'], { input }).status, 0);
+  await page.until(`${shown('banner-terminal')} && document.getElementById('banner-terminal-message').textContent === 'Claude needs your permission to use Bash'`);
+
+  // A change to the files shows up in the outline.
+  await post(info, { type: 'node-rename', node: 'auth', payload: { title: 'Authentication work' } });
+  await page.until("document.getElementById('outline-work').textContent.includes('Authentication work')");
+
+  // After a reload, the chat history is back.
+  await page.open(info.url);
+  await page.until("document.querySelectorAll('#messages .msg').length === 2");
+
+  // Stopping the server shows the lost-connection banner.
+  cli('stop', '--dir', root);
+  await page.until(shown('banner-connection'), 5000);
+
+  // Once the server is gone, the stream's retries are refused: expected, and the only problems allowed.
+  assert.deepEqual(page.problems.filter((p) => !/ERR_CONNECTION_REFUSED/.test(p)), []);
+});
+
+test('the page shows the error when a send is refused, and keeps the text', { skip }, async (t) => {
+  const { info } = serve(t);
+  const page = await launchChrome(t, /** @type {string} */ (chrome));
+  await page.open(info.url);
+  await page.until("document.querySelectorAll('button.node').length > 0");
+  await page.evaluate(`(() => {
+    document.getElementById('input').value = 'x'.repeat(1100000);
+    document.getElementById('composer').requestSubmit();
+  })()`);
+  await page.until("document.getElementById('send-error').textContent.includes('Too large')");
+  assert.equal(await page.evaluate("document.getElementById('input').value.length"), 1100000);
+});

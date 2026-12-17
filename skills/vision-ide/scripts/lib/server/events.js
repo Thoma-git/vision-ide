@@ -161,3 +161,29 @@ export function readEvents(visionDir, after = 0) {
   }
   return out;
 }
+
+/**
+ * The last `limit` chat entries from runtime/chat.jsonl, oldest first: the page's history.
+ * @param {string} visionDir
+ * @param {number} [limit]
+ * @returns {Record<string, unknown>[]}
+ */
+export function readChat(visionDir, limit = 200) {
+  let text;
+  try {
+    text = readFileSync(join(visionDir, ...CHAT_FILE.split('/')), 'utf8');
+  } catch {
+    return [];
+  }
+  /** @type {Record<string, unknown>[]} */
+  const out = [];
+  for (const line of text.split('\n')) {
+    if (!line.trim()) continue;
+    try {
+      out.push(JSON.parse(line));
+    } catch {
+      // skip
+    }
+  }
+  return out.slice(-limit);
+}

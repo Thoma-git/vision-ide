@@ -2,10 +2,58 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>vision-ide</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/ui/style.css">
+  <script type="module" src="/ui/app.js"></script>
 </head>
 <body>
-  <p>The vision-ide server is running. The page itself arrives with the loop-test page
-  (plan task T0.9); until then the model is at <a href="/api/state">/api/state</a>.</p>
+  <header class="top">
+    <h1 id="project">vision-ide</h1>
+    <span class="tag" title="A bare page that proves the agent loop (plan T0.9). The real UI comes in Phase 1.">loop test</span>
+    <span id="agent-status" class="pill" data-status="offline" role="status">Agent offline</span>
+  </header>
+
+  <div class="banners">
+    <p id="banner-connection" class="banner banner-error" role="alert" hidden>
+      Lost the connection to the vision-ide server; retrying. If it was stopped, run
+      <code>vision-ide serve</code> and open the link it prints.
+    </p>
+    <p id="banner-terminal" class="banner banner-attention" role="alert" hidden>
+      <strong>Claude Code needs you in the terminal.</strong> <span id="banner-terminal-message"></span>
+    </p>
+    <p id="banner-offline" class="banner" hidden>
+      <strong>No agent is listening.</strong> What you send is kept: the agent sees it when you
+      run <code>/vision-ide</code> in Claude Code again.
+    </p>
+  </div>
+
+  <main>
+    <section class="outline" aria-labelledby="outline-title">
+      <h2 id="outline-title" class="visually-hidden">Outline</h2>
+      <h3>System</h3>
+      <div id="outline-system"><p class="muted">Loading…</p></div>
+      <h3>Work</h3>
+      <div id="outline-work"><p class="muted">Loading…</p></div>
+      <p id="validation" class="muted"></p>
+    </section>
+
+    <section class="chat" aria-labelledby="chat-title">
+      <h2 id="chat-title" class="visually-hidden">Chat with the agent</h2>
+      <ol id="messages" role="log" aria-live="polite"></ol>
+      <form id="composer">
+        <p id="context" class="context" hidden>
+          About <strong id="context-node"></strong>
+          <button type="button" id="context-clear" class="link" aria-label="Don't attach the node">✕</button>
+        </p>
+        <textarea id="input" rows="3" aria-label="Message" placeholder="Message the agent. Enter sends; Shift+Enter starts a new line."></textarea>
+        <div class="row">
+          <span id="send-error" class="error" role="alert"></span>
+          <button type="submit" id="send">Send</button>
+        </div>
+      </form>
+    </section>
+  </main>
 </body>
 </html>

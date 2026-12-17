@@ -12,6 +12,7 @@
  *   POST /api/events   events from the page: answers and mechanical edits are applied first
  *                      (mechanical.js; all or nothing), then appended to runtime/events.jsonl
  *   GET  /api/agent    the agent's status (lib/server/agent.js)
+ *   GET  /api/chat     the last 200 chat entries (user messages and `say` replies)
  *   POST /api/agent/ack     {seq}: events up to seq are handled
  *   POST /api/agent/say     {text, node?, status?}: a chat message from the agent
  *   POST /api/agent/notify  {message}: a Notification hook fired ("needs you" banner)
@@ -32,7 +33,7 @@ import { contentHash } from '../patch.js';
 import { validateIndex } from '../validate.js';
 import { SKILL_DIR, skillVersion } from '../version.js';
 import { AgentState } from './agent.js';
-import { checkEvents, EventLog, readEvents } from './events.js';
+import { checkEvents, EventLog, readChat, readEvents } from './events.js';
 import { applyEvents, SIGNALS_FILE } from './mechanical.js';
 import { watchTree } from './watch.js';
 
@@ -183,6 +184,7 @@ export async function startServer({ visionDir, token, port = 0, assetsDir = join
       return undefined;
     }
     if (route === 'GET /api/agent') return json(res, 200, agent.snapshot());
+    if (route === 'GET /api/chat') return json(res, 200, { entries: readChat(visionDir) });
     if (req.method === 'POST' && ['/api/events', '/api/agent/ack', '/api/agent/say', '/api/agent/notify'].includes(url.pathname)) {
       const body = await readJson(req, res);
       if (body === undefined) return undefined;

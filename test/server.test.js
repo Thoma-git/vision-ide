@@ -140,6 +140,29 @@ test('static files are served; paths outside the asset folders are not', async (
   }
 });
 
+test('the page and everything it loads are served, with the CSP', async (t) => {
+  const { info } = serve(t);
+  const page = await http(info, { path: '/', headers: bearer(info) });
+  assert.equal(page.status, 200);
+  assert.match(String(page.headers['content-security-policy']), /script-src 'self'/);
+  const refs = [...page.text.matchAll(/(?:src|href)="(\/[^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(refs.sort(), ['/ui/app.js', '/ui/style.css']);
+  for (const [path, type] of [['/ui/app.js', /^text\/javascript/], ['/ui/markdown.js', /^text\/javascript/], ['/ui/style.css', /^text\/css/]]) {
+    const r = await http(info, { path: String(path), headers: bearer(info) });
+    assert.equal(r.status, 200, String(path));
+    assert.match(String(r.headers['content-type']), /** @type {RegExp} */ (type));
+  }
+  assert.doesNotMatch(page.text, /<script>|\son[a-z]+=|style="/, 'no inline script, handler or style: the CSP would block them');
+});
+
+test('GET /api/chat returns the history: user messages and say replies, oldest first', async (t) => {
+  const { root, info } = serve(t);
+  await post(info, { type: 'chat', node: 'auth', payload: { text: 'first' } });
+  cli('say', '--dir', root, 'second');
+  const { entries } = JSON.parse((await http(info, { path: '/api/chat', headers: bearer(info) })).text);
+  assert.deepEqual(entries.map((/** @type {any} */ e) => [e.from, e.text, e.node]), [['user', 'first', 'auth'], ['agent', 'second', undefined]]);
+});
+
 // ---- events and the stream -----------------------------------------------------------------
 
 test('events get consecutive seq numbers, also across a restart; chat goes to chat.jsonl', async (t) => {
