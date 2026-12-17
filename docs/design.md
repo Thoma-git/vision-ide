@@ -1,0 +1,617 @@
+# vision-ide — design for v1
+
+> **Who this is for:** the coding agent that implements vision-ide, and the owner as
+> reviewer. It turns `VISION.md` (the what and why) and its decision log (§18, G1–G27)
+> into concrete structures, protocols and rules. When this document and VISION.md §18
+> disagree, §18 wins and this document gets fixed. Items still to verify in a real
+> session are listed in §14.
+
+**Scope of v1** (G1, G2): Claude Code only; Phases 0–2 (foundations, caring engine) plus
+the Phase 1 UI, built in the order 0 → 2 (with an elkjs spike alongside) → 1. Phases 3–6
+are designed only where a decision now would be hard to undo later (the worker contract,
+§9.4; the execution state, §4.6).
+
+---
+
+## 1. Architecture at a glance
+
+```
+ ┌──────────────── user's terminal / VS Code ────────────────┐
+ │ Claude Code session  = host agent (mode A, G6)            │
+ │   ├─ Monitor: `vision-ide listen` ──┐  one line per batch  │
+ │   ├─ Bash: vision-ide pending|ack|patch|say|concerns|…    │
+ │   └─ subagents: research, leaf worker (worktree), visuals │
+ └────────────────────────────────────┼──────────────────────┘
+                                      │ HTTP + SSE (127.0.0.1, token)
+ ┌────────────────────────────────────▼──────────────────────┐
+ │ vision-ide server (detached, `serve`, G18)                │
+ │   reads/watches .vision-ide/  ·  applies mechanical edits │
+ │   appends events  ·  pushes state + chat to the page      │
+ └────────────────────────────────────┬──────────────────────┘
+                                      │ HTTP + SSE
+ ┌────────────────────────────────────▼──────────────────────┐
+ │ Browser page (pre-built static UI, G10)                   │
+ │   graphs · node panel · inbox · chat · decisions          │
+ └───────────────────────────────────────────────────────────┘
+ Files: .vision-ide/ (committed, G13)  ·  .vision-ide/runtime/ (not committed)
+```
+
+There is one server per repo checkout. The host agent never edits `.vision-ide/` files
+directly: every write goes through the `patch` library (CLI or server), which validates
+before it writes. The page never writes files: it posts events to the server.
+
+## 2. Repository layout (G23)
+
+```
+vision-ide/                      # this repo
+  .claude-plugin/plugin.json     # plugin manifest (skills/ is picked up from the root)
+  skills/vision-ide/             # the shipped skill: nothing else gets installed
+    SKILL.md                     # ≤ ~250 lines: start, loop, rules, routing (G10)
+    references/                  # read only when the matching workflow runs
+      data-model.md  grill.md  init.md  expand-node.md  concern-check.md
+      research.md  review.md  templates.md
+    scripts/
+      vision-ide.mjs             # single CLI entry point (all subcommands)
+      lib/                       # ids, yaml-io, index, validate, patch, lint, archive,
+                                 # concerns/, detectors/, events, server/, context
+    assets/
+      ui/                        # index.html, app.js, views/, templates/, style.css
+      shared/                    # ES modules used by BOTH server and page:
+                                 # lift.js, chains.js, rollup.js, frontier.js, schema.js
+      vendor/elkjs/              # elk.bundled.js (+ worker), LICENSE (EPL-2.0)
+      vendor/yaml/               # yaml 2.9.1 browser+node ESM build, LICENSE (ISC)
+    concerns/*.yaml              # the shipped concern library (G22)
+    templates/*.json             # question/visual template schemas (`templates` command)
+    workflows/*.yaml             # default workflow recipes (G17)
+  test/                          # node:test unit + integration tests, fixtures
+  evals/                         # skill-creator evals (evals.json, fixtures/)
+  docs/                          # VISION is at the root; design, plan, research here
+```
+
+The CLI is always called as `node "<skill-dir>/scripts/vision-ide.mjs" <cmd>`. Below it is
+written `vi <cmd>`. The project root is the git top-level of the current directory.
+
+## 3. Tech stack (G9)
+
+- Node ≥ 22, plain ES modules, no build step, no runtime `node_modules`.
+- Types: JSDoc with `// @ts-check`; `tsc --noEmit` is an optional developer check.
+- Tests: `node --test`. No test framework.
+- UI: plain HTML, vanilla JS modules, SVG. No React, no bundler.
+- Vendored, each with its licence file: elkjs 0.12.2 (EPL-2.0 OR GPL-3.0-or-later; ship
+  unmodified) and yaml 2.9.1 (ISC). Vendoring is the only way to add a library; adding one
+  needs the owner's approval.
+
+## 4. Data model
+
+### 4.1 `.vision-ide/` tree
+
+As in VISION.md §5, with the G12/G13 changes:
+
+```
+.vision-ide/
+  README.md          # 5 lines: what this folder is, how to open the UI (P2 pointer)
+  project.md         # profile (frontmatter) + vision prose
+  glossary.md  playbook.md  toolbox.yaml
+  workflows/*.yaml   # only project overrides; defaults ship with the skill
+  concerns/*.yaml    # only project additions/overrides (G22)
+  system/**/node.md  work/**/node.md
+  decisions/  questions/  research/  archive/
+  signals.jsonl      # append-only; .gitattributes: `.vision-ide/signals.jsonl merge=union`
+  runtime/           # .gitignored
+```
+
+`init` writes `.vision-ide/runtime/` into `.gitignore` and the `merge=union` line into
+`.gitattributes`, and shows both changes to the user.
+
+### 4.2 Ids (G12)
+
+- Nodes: a stable slug (`backend-auth`), unique across both graphs, matching
+  `^[a-z0-9][a-z0-9-]{1,47}$`. The folder name starts equal to the id but may change
+  on a move or rename; the id never does.
+- Decisions, questions, research notes: `d-` / `q-` / `r-` + `yyyymmdd` (server date) + `-` +
+  4 chars of Crockford base32 (random). Filename: `<id>-<slug>.md`.
+- Within one patch, new records can be referenced before they exist with `$name`
+  placeholders (§5.2).
+
+### 4.3 Node files (G11)
+
+`node.md` = YAML frontmatter + markdown body. Frontmatter fields and canonical key order:
+
+| Key | Graph | Required | Notes |
+|---|---|---|---|
+| `id` | both | yes | stable slug |
+| `title` | both | yes | ≤ 80 chars |
+| `graph` | both | yes | `system` \| `work` |
+| `status` | both | yes | stored statuses only (§4.5) |
+| `summary` | both | yes (except fog) | ≤ 2 sentences, ≤ 280 chars |
+| `type` | work | yes | `research` \| `prototype` \| `decide` \| `task` (G5) |
+| `mode` | work | yes | `afk` \| `hitl` (G5) |
+| `tags` | both | no | concern/lens tags |
+| `edges` | both | no | `[{to, kind}]`; kinds below |
+| `touches` | work | leaves | system node ids |
+| `done_when` | work | leaves from `ready` | ≤ 5 entries; each a string, or `{cmd: "…"}` for a runnable check |
+| `code` | system | no | globs this node owns (reconcile) |
+| `level` | system | no | `context` \| `container` \| `component` |
+| `decisions` | both | no | decision ids |
+| `questions` | both | no | question ids |
+| `owner` | work | no | `human` \| `agent`: the assignee (G27); the live claim is runtime |
+| `inferred` | both | no | `true` when created by adopt, until confirmed |
+
+Edge kinds. System: `uses`, `reads-writes`, `emits`, `deploys-to`. Work: `depends-on`
+(hard), `informs` (soft). Edges on a parent apply to all its descendants: if `backend`
+depends on `design`, every leaf under `backend` waits until `design` has rolled up to done.
+
+**Canonical serialization.** The `yaml` library writes the keys in the order above, with
+lists of scalars and the `{to, kind}` edge maps in flow style on one line, `null` and
+empty lists omitted, and an LF line ending. `patch` always writes canonical form, so
+reading a file and writing it back unchanged is byte-identical; a test covers this.
+Unknown keys starting with `x-` are kept, unchanged and last. Any other unknown key is a
+validation error.
+
+**Body.** Markdown, ≤ 4,000 chars (about one page). Replaced as a whole through `patch`
+(`body`). There are no partial body edits in v1.
+
+### 4.4 Other records
+
+All are markdown with frontmatter. Timestamps are written by the server.
+
+```yaml
+# decisions/d-20261217-k3f9-use-postgres.md
+id: d-20261217-k3f9
+title: Use Postgres
+status: accepted | declined | superseded
+created: 2026-12-17T10:01:02Z      # server
+source: q-20261217-x2pd | concern:unit-tests | chat
+chosen: "Postgres 17 via managed service"
+alternatives: ["SQLite", "MySQL"]
+nodes: [backend-database]
+concerns: [migrations]
+research: [r-20261216-9cvb]
+durable: true
+revisit: { profile: { ambition: [product, production] }, date: 2027-03-01, node_done: backend-auth }
+superseded_by: null
+# body: why (≤ 2,500 chars)
+```
+
+```yaml
+# questions/q-20261217-x2pd-session-storage.md
+id: q-20261217-x2pd
+node: backend-auth | null           # null = whole project
+status: open | answered | withdrawn
+round: 3                            # which grilling round asked it
+importance: skim | check | decide-carefully | your-call
+blocking: true
+deps: [q-20261217-aa01]
+template: text-options              # v1: text-options only (Phase 3 adds the rest)
+prompt: "Where should sessions live?"    # ≤ 1,200 chars
+options:
+  - { key: A, label: "Signed cookies", detail: "…", ratings: { ux: 4, correctness: 4, risk: 2, cost: 1 } }
+  - { key: B, label: "Redis", detail: "…", ratings: { ux: 4, correctness: 5, risk: 3, cost: 3 } }
+recommended: A
+reason: "…"
+answer: { option: A, note: "free text", at: 2026-12-17T10:05:00Z }   # written by the server
+decision: d-20261217-k3f9          # written by the server when answered
+```
+
+A **suggestion** (from the concern engine) is a question with `source: concern:<id>`,
+`options: [accept, decline]`, and the concern's `skip_risk`, severity and sources shown.
+Every question accepts free text ("none of these") (VISION §4.6).
+
+```yaml
+# research/r-20261216-9cvb-react-animation-libraries.md
+id: r-20261216-9cvb
+question: "Which animation library for React in 2026?"
+created: 2026-12-16T09:00:00Z
+recheck_after: 2027-03-16           # default 90 days; 30 for fast-moving topics
+sources: [{ url: "…", title: "…", accessed: 2026-12-16 }]
+nodes: [frontend]
+# body: summary ≤ 1,500 chars
+```
+
+Profile, in `project.md` frontmatter: `ambition` (throwaway \| prototype \| personal-tool \|
+product \| production), `lifespan` (days \| months \| years), `audience` (me \| team \|
+public), `team_size`, `parallel_agents`, `data_sensitivity` (none \| personal \|
+regulated), `platforms[]`, `stack[]` (declared or detected; fills `<stack>` in hints),
+`taste[]`, `constraints[]`. The body holds the vision in prose, ≤ ~40 lines.
+
+### 4.5 Status model
+
+Stored (committed): `fog → sketched → specified → ready → done`, plus `dropped` and
+`out-of-scope` (G14). Runtime only: `in-progress`, `review`, plus the claim, worktree,
+session id and live cost of a running leaf (`runtime/exec.json`). Computed when
+displayed:
+
+- **blocked**: an unfinished `depends-on` target (including inherited parent edges), or an
+  open blocking question on the node or an ancestor.
+- **Roll-up for parents**, in precedence order: all children terminal (`done`, `dropped`,
+  `out-of-scope`) with at least one `done` → done; any child in-progress/review →
+  in-progress; any child blocked → blocked; otherwise the lowest stored status among
+  non-terminal children. The UI also shows a stacked bar of the children's statuses.
+- **Executable leaf** (the ready frontier): stored `ready`, not claimed, not blocked, no
+  ancestor in `fog`, and `done_when` present. `task` leaves also need `touches`.
+- **Critical path**: the longest chain of unfinished leaves through `depends-on` edges,
+  counted in leaves (weights later).
+- **Warnings** (lint and the UI): a leaf touching more than 4 system nodes; a leaf whose
+  `done_when` has no runnable check; a fog-heavy subtree ("unfamiliar territory": plan
+  first, run serially).
+
+The logic for roll-up, frontier, critical path, edge lifting and chains lives in
+`assets/shared/`, so the server, the CLI and the page all compute the same answers.
+
+### 4.6 Runtime files (not committed)
+
+| File | Writer | Content |
+|---|---|---|
+| `server.json` | server | pid, port, token hash, started, skill version |
+| `events.jsonl` | server | every UI event (§6) |
+| `agent.json` | server | `handled` seq, listener connected, status, last heartbeat |
+| `chat.jsonl` | server | user messages and `say` posts |
+| `exec.json` | server/CLI | claims, in-progress/review, worktree, session id, live cost (G14) |
+| `approvals.json` | server | approved command hashes (G21) |
+| `pending-summary.json` | server | mechanical changes since the last wake (G24) |
+| `write.lock` | patch | lock file (§5.3) |
+
+### 4.7 `signals.jsonl` (G13)
+
+One JSON object per line, append-only, never rewritten:
+`{"ts", "kind": "leaf-cost|rework|override|thumb|review-finding|activation", "node", "skill", "step", "value", "note"}`.
+Stats are computed by reading the whole file. `merge=union` keeps parallel branches
+conflict-free.
+
+### 4.8 Text budgets (enforced by `validate`; VISION §2 p11)
+
+| Item | Limit |
+|---|---|
+| `summary` | ≤ 2 sentences, ≤ 280 chars |
+| node body | ≤ 4,000 chars |
+| `done_when` | ≤ 5 entries, ≤ 200 chars each |
+| decision body | ≤ 2,500 chars |
+| question prompt | ≤ 1,200 chars |
+| research summary | ≤ 1,500 chars |
+| `render-context` output | warn above 24,000 chars (~6K tokens) |
+| nodes per visible level | warn above 40: propose regrouping |
+| SKILL.md / each reference | ≤ 250 / ≤ 300 lines (checked by a test, not `validate`) |
+
+## 5. The write path
+
+### 5.1 Validation (`vi validate`)
+
+It checks:
+- every file matches its schema;
+- ids are unique, and every reference (edges, touches, decisions, questions, deps)
+  points to something that exists;
+- `touches` points at system nodes and `depends-on` connects work nodes;
+- the work graph is acyclic, counting inherited parent edges, and no node depends on
+  its own ancestor or descendant;
+- `ready`/`done` work leaves have `done_when`, and leaves have `type` and `mode`;
+- statuses are legal, and the text budgets hold;
+- the decision for an answered question exists.
+
+Output: `{ok, errors:[{file, rule, message}], warnings:[…]}`. Use `--json` for machines and
+compact text by default.
+
+### 5.2 Patch (`vi patch`, JSON on stdin or `--file`)
+
+```json
+{
+  "ops": [
+    { "op": "create", "kind": "node", "graph": "work", "parent": "security", "id": "threat-model",
+      "set": { "title": "Threat model", "status": "fog", "type": "task", "mode": "hitl" } },
+    { "op": "update", "id": "backend-auth", "set": { "status": "specified" },
+      "add": { "tags": ["user-data"] }, "remove": { "edges": [{ "to": "legacy-db", "kind": "uses" }] },
+      "body": "…" },
+    { "op": "move",   "id": "threat-model", "parent": "backend-auth" },
+    { "op": "delete", "id": "old-spike" },
+    { "op": "create", "kind": "decision", "ref": "$d1", "set": { "title": "…", "status": "declined", "concerns": ["e2e-tests"] }, "body": "…" },
+    { "op": "update", "id": "backend-auth", "add": { "decisions": ["$d1"] } }
+  ],
+  "expect": { "backend-auth": "sha1:…" }
+}
+```
+
+- Ops apply in order to an in-memory copy. The whole result is validated, and only
+  then written. **An invalid patch changes nothing.**
+- `set` replaces fields, `unset` removes them, and `add`/`remove` edit list fields by
+  value.
+- `delete` refuses while anything still references the node; `--cascade` removes
+  references and deletes children.
+- `move` renames folders and never touches ids or edges.
+- `expect` is an optional concurrency fence (content hash per file, like Builder's
+  `expectedUpdatedAt`). On a mismatch the patch is rejected with the current hashes.
+- `--check` validates without writing.
+- Result: `{ok, changed:[paths], created:{"$d1":"d-20261217-k3f9"}}`.
+
+### 5.3 Atomicity and locking
+
+The whole patch is validated first. Files are then written one by one as temp file +
+`rename` (atomic per file), under `runtime/write.lock` (O_EXCL create, holding pid; a
+stale lock from a dead pid is taken over). A crash in the middle of a multi-file write
+is very unlikely. If it happens, `validate` detects it and git is the backup. That is
+acceptable for v1, so there is no journal.
+
+### 5.4 Who writes
+
+- The CLI `patch` (the host agent) and the server's mechanical edits (G24) call the same
+  library function under the same lock.
+- Workers in worktrees never patch the main checkout; they return a delta (§9.4).
+
+## 6. Events and the agent loop
+
+### 6.1 Event envelope
+
+The page sends `POST /api/events` with `[{type, node?, payload, batch?}]`. The server
+stamps the fields and appends:
+
+```json
+{"seq":43,"ts":"2026-12-17T10:01:02.123Z","type":"answer","batch":"b7","wake":true,"node":"backend-auth","payload":{…}}
+```
+
+### 6.2 Event types
+
+| Type | Wakes the agent? | Server does first |
+|---|---|---|
+| `chat` | yes | append to chat.jsonl |
+| `answer` (one per question; a round is one `batch`) | yes | mark the question answered, write the decision (G24) |
+| `expand-node`, `research`, `review`, `execute`, `pause`, `node-edit-request`, `visual-feedback` | yes | none |
+| `accept-suggestion`, `decline-suggestion` | no | write the decision record (with the user's reason) |
+| `node-create` (title + parent only, as fog), `node-move`, `node-rename`, `node-edit` (text) | no | apply through patch |
+| `approve-command` | no | add the hash to approvals.json (G21) |
+| `thumb` | no | append to signals.jsonl |
+
+Mechanical events are added to `pending-summary.json` and reported at the next wake.
+
+### 6.3 The commands the loop uses
+
+- `vi listen`: a long-lived client for the Monitor. It connects to the server's SSE
+  stream, so the server knows a listener is present. For each waking batch (debounced
+  ~500 ms) it prints exactly one line, e.g.
+  `vision-ide: 3 new (chat, answer×2) → run: vi pending`.
+  It prints nothing else, and it reconnects quietly when the connection drops.
+- `vi pending`: compact text for everything after `handled`, plus the mechanical summary:
+  ```
+  #43 chat @backend-auth: "can we use passkeys instead?"
+  #44 answer q-20261217-x2pd → A (note: "we already run it") ⇒ d-20261217-k3f9
+  since last wake: moved threat-model under backend-auth; declined e2e-tests (d-20261217-7qma)
+  ```
+  `--json` gives the full objects.
+- `vi ack <seq>`: sets `handled`, and the server switches the agent status to waiting.
+- `vi say [--status working|waiting] [--node id] <text | --file f>`: posts markdown to
+  the chat and status bar. The page renders it with a small HTML-escaping markdown
+  renderer and never inserts agent text as raw HTML.
+- `vi wait --after <seq> --timeout <s>`: for hosts without a Monitor (later; G1).
+- `vi notify --hook`: called by the `Notification` hook. It reads the hook JSON on stdin,
+  posts a banner to the server, and exits 0 within ~1 s even when the server is down.
+
+### 6.4 The host loop (what SKILL.md tells the agent)
+
+1. `vi serve` (it reuses a running server and prints the URL); open it; arm the Monitor
+   with `vi listen`.
+2. On wake: `vi pending` → handle the batch (delegate heavy work) → `vi patch` / `vi say` →
+   `vi ack <last seq>`.
+3. When the session restarts (`/clear`, a new terminal), the user runs `/vision-ide` again.
+   It reuses the server, re-arms the Monitor, and `pending` replays anything not yet
+   acknowledged.
+
+Agent status shown in the UI: **offline** (no listener connected; the page is a
+read-only viewer and sends queue), **waiting**, **working** (a wake line was printed and
+no `ack` has come yet), **needs you in the terminal** (a Notification hook fired, G19).
+
+## 7. CLI summary
+
+| Command | Phase | Purpose |
+|---|---|---|
+| `init` | 0/1 | create `.vision-ide/`, `.gitignore`/`.gitattributes` lines, README pointer; offer the CLAUDE.md line (G16) |
+| `serve`, `stop`, `status` | 0 | detached server lifecycle (G18) |
+| `listen`, `pending`, `ack`, `say`, `wait`, `notify` | 0 | agent loop (§6) |
+| `patch`, `validate` | 0 | the write path (§5) |
+| `lint`, `archive` | 0 | staleness report; move a done leaf's ephemeral material to `archive/` |
+| `concerns [--moment m] [--node id] [--json]` | 2 | evaluate and rank concerns (§8) |
+| `detect <concern-id>` | 2 | run one concern's detectors, with evidence |
+| `templates [name]` | 1 | template catalogue and schemas, on demand (G10) |
+| `render-context <node-id>` | 2/4 | context bundle (VISION §8), with a budget warning |
+
+## 8. The concern engine (Phase 2, "the product")
+
+### 8.1 Concern file
+
+As in VISION.md §4.4, with these additions: `severity`, `severity_when` (G15), `id` equal
+to the filename, and `group` (e.g. `security`, `quality`, `delivery`, `ux`,
+`llm-agent-safety`). Project files in `.vision-ide/concerns/` with the same id replace
+the shipped file as a whole; new ids add concerns. `enabled: false` turns one off,
+which is recorded as a decision.
+
+### 8.2 Detectors
+
+Each detector returns `{state: present | absent | unknown, evidence: [string], confidence: 0..1}`.
+`unknown` means "not detected"; `absent` means "detected absent" (VISION §4.4).
+
+| Type | Parameters | Notes |
+|---|---|---|
+| `file_exists` | `path` (glob alternatives with `\|`) | |
+| `config_contains` | `file`, `pattern` (regex) | |
+| `ci_step` | `matches` (regex) | scans `.github/workflows/*`, `.gitlab-ci.yml`, … |
+| `code_pattern` | `glob`, `pattern`, `expect: present\|absent` | bounded scan, skips vendored folders |
+| `command_passes` | `cmd`, `timeout` | repo-defined commands need approval (G21) |
+| `graph_check` | `rule` (a **named** rule implemented in code) | e.g. `code-leaves-have-test-done-when` |
+| `decision_exists` | (implicit) | a non-revisit-due decision lists this concern |
+| `reviewer_rubric` | `rubric` | always `unknown` to the engine; the agent judges it in `review` |
+
+A concern is **handled** when a decision covers it (`decision_exists`), or when any
+sensor detector (all types except `reviewer_rubric`) is `present` with confidence ≥ 0.6.
+
+### 8.3 Ranking (G15)
+
+1. Applicable = `applies_when` matches the profile (every listed dimension must match;
+   unlisted dimensions match anything) and `when_to_raise` includes the current moment.
+2. Remove concerns that are handled, out of scope, or declined without a revisit trigger
+   that has fired.
+3. Score = weight(severity after `severity_when`) × cost(retrofit) ÷ cost(now), with
+   weights 2.5/5/7.5/10 and costs 1/2/3.
+4. Sort one-way doors first, then by score. Ties go to the concern with more `absent`
+   evidence.
+5. Return the top 5, each with its score, evidence, `skip_risk`, sources and its rating
+   axes.
+
+Moments: `init`, `profile-change`, `expand`, `preflight`, `postflight`, `review`.
+
+### 8.4 Calibration targets (Phase 2 acceptance, evals in `evals/`)
+
+- *Throwaway widget* → at most 2 suggestions: no committed secrets, no real personal
+  data.
+- *Production SaaS with personal data* → auth/tenancy model, secrets handling, data model
+  and migrations, input validation, backups, CI with tests, and dependency vetting near
+  the top.
+- A declined suggestion never comes back unless its revisit trigger fires.
+- At least half of the seeded concerns have a detector that finds real evidence in a
+  sample repo.
+
+## 9. Workflows and the host agent
+
+### 9.1 Recipe format (G17)
+
+```yaml
+id: expand-node
+when: "user asks to break down a node, or the agent proposes it"
+steps:
+  - { id: context,  do: builtin/render-context }
+  - { id: research, do: builtin/research, applies_if: { open_research: true } }
+  - { id: grill,    do: builtin/grill,   applies_if: { missing_info: true } }
+  - { id: propose,  do: builtin/propose-children }   # shown as a graph diff, user accepts
+  - { id: concerns, do: builtin/concern-check, moment: expand }
+```
+
+`do: builtin/<name>` points at a section of `references/<workflow>.md`. The server
+validates recipes but never runs them; the agent reads the recipe and follows it.
+Project overrides in `.vision-ide/workflows/` replace the default with the same id.
+
+### 9.2 Grilling (VISION §4.6, §9.5)
+
+- Rounds cover the whole frontier, numbered, each with a recommended answer that "yes"
+  accepts.
+- Each question has an importance level and fixed rating axes.
+- Facts are the agent's job (codebase, research subagent); decisions are the user's.
+- A contradicting answer reopens the earlier question.
+- In v1 every question uses `text-options`, with free text always available.
+
+### 9.3 Delegation (G8)
+
+The host keeps its own context small:
+- research runs in a subagent that writes a research note and returns its id plus a
+  ≤ 5-line summary;
+- leaf execution runs in a subagent with worktree isolation (Phase 4; one at a time);
+- custom visuals are drawn by a subagent that writes HTML to `runtime/visuals/<id>.html`
+  and returns only the id.
+
+### 9.4 Worker result contract (fixed now; used from Phase 4)
+
+```json
+{
+  "status": "done | needs-input | failed",
+  "summary": "≤ 5 lines",
+  "done_when_results": [{ "check": "…", "passed": true, "evidence": "…" }],
+  "delta": { "ops": [ /* patch ops limited to its own node and notes on neighbours */ ] },
+  "new_decisions": [ /* decision drafts */ ],
+  "questions": [ /* question drafts; needs-input ⇒ at least one */ ],
+  "commits": ["<sha>"],
+  "cost": { "tokens": 0 }
+}
+```
+
+The host never trusts this report (VISION §2 p13). It reruns `done_when` (approved
+commands only), computes the changed files from git and compares them with `touches` and
+the `code:` globs, then applies the delta through `patch` after the user has reviewed it.
+
+## 10. UI (Phase 1; a bare loop-test page in Phase 0)
+
+- **Views**: system map, work graph, node panel, inbox, decisions, chat, and a
+  keyboard-accessible **outline view** (also the fallback for large levels). Activity and
+  toolbox views come later.
+- **Pipeline**: state JSON → `shared/lift.js` (edges to the nearest visible ancestors,
+  merged into `{count, kinds[]}`, no derived edge where a real one already exists) →
+  `shared/chains.js` (collapse strictly sequential runs, G4b) → ELK in a Web Worker
+  (`layered`; work graph `RIGHT`, system map `DOWN`; `INCLUDE_CHILDREN` for expand-in-place)
+  → SVG. Relayout is incremental: positions of unchanged nodes are passed in as hints.
+- **Interactions** (v1): drill in (breadcrumb, edge stubs at the border), expand in
+  place, select (highlights linked nodes in the other graph), one lens at a time,
+  ready frontier and critical path toggles, a status bar per parent.
+- **Inbox order** (VISION §17): blocking questions → ready for review → failures →
+  non-blocking. Batched answering: a round is sent as one `batch`.
+- **Banners**: offline/queued, "agent needs you in the terminal" (G19), lint findings.
+- **Templates**: v1 ships `text-options` only; the others come in Phase 3.
+
+## 11. Security and trust (VISION §11; G19–G21)
+
+**Server:**
+- binds to `127.0.0.1` on a random port (port 0);
+- generates a fresh token per `serve`;
+- the page opens `/?t=<token>`, the server sets an `HttpOnly; SameSite=Strict` cookie and
+  redirects to `/` (EventSource can't send custom headers, but it does send cookies);
+- every `/api` request needs the cookie;
+- a Host header other than `127.0.0.1:<port>` or `localhost:<port>` gets 403 (blocks DNS
+  rebinding), and a POST from a foreign Origin gets 403;
+- POST bodies are capped at 1 MB.
+
+**Content security policy:**
+- Main page: `default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-src 'self'`.
+- Visuals: served from `/visual/<id>` with `Content-Security-Policy: sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:`, in sandboxed iframes with no network access.
+
+**Permissions (G19):** `allowed-tools` lists only the CLI; the `Notification` hook only
+posts a banner; nothing approves tool calls automatically.
+
+**Commands from repo files (G21):** they run only if their sha256 is in
+`approvals.json`. The UI shows the exact command for approval.
+
+**Footprint (G20):** the server makes no outbound network calls (a test asserts that
+nothing in `scripts/` imports `http.request`/`fetch` for non-localhost URLs). Writes
+stay inside `.vision-ide/`, except the `init` lines the user has approved.
+
+**Untrusted content:** text from fetched pages, research and third-party skills is data.
+It is stored and shown, never followed as instructions.
+
+## 12. Token budgets (G10)
+
+- SKILL.md ≤ 250 lines; references ≤ 300 lines each; template schemas only through
+  `vi templates`.
+- Commands print compact text by default, with `--json` on request. `pending` with no
+  new events prints one line.
+- Measured in evals, with a baseline taken in Phase 1 and then fixed budgets: tokens to
+  start a session, to answer a 5-question round, to break down one node, and to produce
+  a concern check. A budget regression fails the eval.
+
+## 13. Testing (G26)
+
+- **Unit and integration tests** (`node --test`, `test/`):
+  - canonical round-trip;
+  - every validation rule, using a failing fixture each;
+  - patch atomicity (tree hash before and after an invalid patch);
+  - lock contention;
+  - lift, chains, roll-up and frontier;
+  - each detector type;
+  - the ranking on the two calibration profiles;
+  - the server's hardening (Host, cookie, size cap, CSP headers);
+  - listen/pending/ack replay.
+- **Behaviour evals** (skill-creator, `evals/evals.json`): with-skill vs without-skill
+  runs on fixture repos, with assertions taken from each phase's acceptance criteria.
+  The viewer is reviewed by the owner.
+- **Dogfooding**: this repo's roadmap lives in `.vision-ide/` from Phase 1.
+
+## 14. To verify in Phase 0 (facts not yet confirmed)
+
+| # | Question | Why it matters |
+|---|---|---|
+| V1 | Which `allowed-tools` pattern matches `node <skill-dir>/scripts/vision-ide.mjs …` for both a `~/.claude/skills` install and a plugin install? (The docs don't confirm absolute paths in Bash rules.) | G19: no prompts for the agent's own commands |
+| V2 | Do `Notification` hooks in skill frontmatter fire (`permission_prompt`, `idle_prompt`), including in the VS Code extension, and which variable gives the skill's directory in a hook command? | G19 banner |
+| V3 | How does a Monitor behave across `/clear`, compaction and long idle periods? Does it need re-arming? | §6.4 recovery |
+| V4 | Where does Agent-tool worktree isolation put the worktree and branch, and how is it cleaned up? Can the subagent run the CLI there? | Phase 4 execution |
+| V5 | Is `fs.watch` with `recursive: true` reliable on Linux and macOS with Node 22 for ~1,000 files? | state push |
+| V6 | elkjs on ~300 nodes across 3–4 levels with `INCLUDE_CHILDREN`: layout time and stability | the spike that runs alongside Phase 2 |
+
+## 15. Deferred, with the reason
+
+- **Decision branches in the work graph**: G4c.
+- **Visual templates other than `text-options`**: Phase 3.
+- **adopt, execute-leaf, reconcile**: Phase 4.
+- **Toolbox, skill-finder, playbook evolution**: Phase 5, following the G25 direction.
+- **Headless parallel workers**: Phase 6.
+- **Other hosts (wait mode), LAN mode, approving permissions from the UI, MCP App
+  wrapper**: after v1.

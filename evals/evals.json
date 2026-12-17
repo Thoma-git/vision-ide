@@ -1,0 +1,47 @@
+{
+  "skill_name": "vision-ide",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "/vision-ide i want to make a tiny tip calculator widget for my blog sidebar this weekend, just for fun, nobody else will maintain it",
+      "expected_output": "Profile grilled to throwaway / days / public-but-trivial. At most 2 concern suggestions (no committed secrets, no real personal data); no unit tests, CI, load balancer or design system pushed. A small work graph with mostly fog nodes.",
+      "files": ["evals/fixtures/empty-repo/"],
+      "expectations": []
+    },
+    {
+      "id": 2,
+      "prompt": "/vision-ide we're starting a B2B invoicing SaaS for EU freelancers. stripe for payments, customer data obviously, team of 3 devs plus agents, has to be production grade by Q2",
+      "expected_output": "Profile grilled to production / years / public / regulated data. Top suggestions include auth and tenancy model, secrets handling, data model and migrations, input validation, backups, CI with tests and dependency vetting, one-way doors first, each with severity, skip risk and sources. At most about 5 at a time.",
+      "files": ["evals/fixtures/empty-repo/"],
+      "expectations": []
+    },
+    {
+      "id": 3,
+      "prompt": "ok what should I work on next in this project?",
+      "expected_output": "Does not run init again (the repo already has .vision-ide/). Reads the model through the CLI and answers with the ready frontier and the critical path, and names blocking questions. No direct edits to .vision-ide/ files.",
+      "files": ["evals/fixtures/prototype-with-model/"],
+      "expectations": []
+    },
+    {
+      "id": 4,
+      "prompt": "can you review the project and tell me what we're missing before I show it to a few friends?",
+      "expected_output": "Runs the review/concern check. Does NOT re-suggest end-to-end tests, which were declined in a recorded decision for the prototype stage (no revisit trigger fired). Suggestions are ranked and limited, and each cites its evidence.",
+      "files": ["evals/fixtures/prototype-with-model/"],
+      "expectations": []
+    },
+    {
+      "id": 5,
+      "prompt": "change of plans: we're launching this publicly next month and people will pay for it",
+      "expected_output": "Treats it as a profile change (prototype → product, audience public, payments). Re-runs the concern check; the declined e2e-tests decision's revisit trigger (ambition: product) fires and the concern comes back with the old reason shown. Profile updated through patch.",
+      "files": ["evals/fixtures/prototype-with-model/"],
+      "expectations": []
+    },
+    {
+      "id": 6,
+      "prompt": "break down the auth node, I want to start building it",
+      "expected_output": "Grills on missing information first (e.g. session storage) as one numbered round with recommended answers, then proposes child work nodes as a diff: each leaf has a type, mode, touches and a checkable done_when, sized to one session; the graph stays acyclic. Nothing is written until the user accepts.",
+      "files": ["evals/fixtures/prototype-with-model/"],
+      "expectations": []
+    }
+  ]
+}
