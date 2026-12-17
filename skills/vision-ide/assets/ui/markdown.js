@@ -8,8 +8,10 @@
  * text. Links are kept only for http(s) and mailto addresses.
  *
  * Supported: paragraphs (single newlines are line breaks, as in chat), headings `#`–`###`,
- * `-`/`*` and numbered lists, `>` quotes, fenced code blocks, `inline code`, **bold**,
- * *italic*, [links](https://…) and bare https:// URLs.
+ * `-`/`*` and numbered lists (an increasing numbering is kept as written, so "4." and "7."
+ * stay 4 and 7), `>` quotes, fenced code blocks, tables (GitHub style: a
+ * header row, a `|---|:---:|` row, then body rows; `\|` is a literal pipe), `inline code`,
+ * **bold**, *italic* (also around **bold**), [links](https://…) and bare https:// URLs.
  */
 
 /**
@@ -18,15 +20,47 @@
  */
 /**
  * @typedef {{ type: 'p' | 'quote', inline: Inline[] } | { type: 'h', level: number, inline: Inline[] }
- *   | { type: 'ul' | 'ol', items: Inline[][] } | { type: 'code', text: string }} Block
+ *   | { type: 'ul', items: Inline[][] } | { type: 'ol', items: Inline[][], numbers: number[] }
+ *   | { type: 'code', text: string }
+ *   | { type: 'table', align: Align[], head: Inline[][], rows: Inline[][][] }} Block
  */
+/** @typedef {'' | 'left' | 'center' | 'right'} Align */
 
 const FENCE = /^\s*```/;
 const HEADING = /^(#{1,3})\s+(.*)$/;
 const BULLET = /^\s*[-*+]\s+(.*)$/;
-const NUMBERED = /^\s*\d{1,3}[.)]\s+(.*)$/;
+const NUMBERED = /^\s*(\d{1,3})[.)]\s+(.*)$/;
 const QUOTE = /^\s*>\s?(.*)$/;
-const INLINE = /`([^`\n]+)`|\[([^\]\n]+)\]\(([^)\s]+)\)|\*\*([^*\n]+)\*\*|(?<![\w*])\*([^*\s][^*\n]*?)\*(?![\w*])|(https?:\/\/[^\s<>()]*[^\s<>().,;:!?'"])/g;
+const TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+const INLINE = /`([^`\n]+)`|\[([^\]\n]+)\]\(([^)\s]+)\)|\*\*([^*\n]+)\*\*|(?<![\w*])\*((?:\*\*[^*\n]+\*\*|[^*\s])(?:\*\*[^*\n]+\*\*|[^*\n])*?)\*(?![\w*])|(https?:\/\/[^\s<>()]*[^\s<>().,;:!?'"])/g;
+
+/**
+ * A table row's cells: outer pipes are optional, and `\|` is a pipe inside a cell (as on
+ * GitHub, also inside `code`).
+ * @param {string} line
+ */
+function splitRow(line) {
+  const s = line.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '');
+  return s.split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, '|'));
+}
+
+/**
+ * Whether a table starts at line i: a row, then a rule row with as many cells.
+ * @param {string[]} lines
+ * @param {number} i
+ */
+function tableAt(lines, i) {
+  const rule = lines[i + 1];
+  return lines[i].includes('|') && rule !== undefined && rule.includes('|') && TABLE_RULE.test(rule)
+    && splitRow(lines[i]).length === splitRow(rule).length;
+}
+
+/** @param {string} cell @returns {Align} */
+function alignOf(cell) {
+  const left = cell.startsWith(':');
+  const right = cell.endsWith(':');
+  return left && right ? 'center' : right ? 'right' : left ? 'left' : '';
+}
 
 /** @param {string} href */
 export const safeHref = (href) => /^(https?:\/\/|mailto:)/i.test(href);
@@ -45,6 +79,15 @@ export function parseMarkdown(text) {
     const line = lines[i];
     if (!line.trim()) {
       i++;
+    } else if (tableAt(lines, i)) {
+      const head = splitRow(line);
+      const align = splitRow(lines[i + 1]).map(alignOf);
+      const rows = [];
+      for (i += 2; i < lines.length && lines[i].trim() && lines[i].includes('|'); i++) {
+        const cells = splitRow(lines[i]);
+        rows.push(head.map((_, k) => parseInline(cells[k] ?? '')));
+      }
+      blocks.push({ type: 'table', align, head: head.map((c) => parseInline(c)), rows });
     } else if (FENCE.test(line)) {
       const body = [];
       for (i++; i < lines.length && !FENCE.test(lines[i]); i++) body.push(lines[i]);
@@ -54,18 +97,30 @@ export function parseMarkdown(text) {
       const m = /** @type {RegExpExecArray} */ (HEADING.exec(line));
       blocks.push({ type: 'h', level: m[1].length, inline: parseInline(m[2]) });
       i++;
-    } else if (BULLET.test(line) || NUMBERED.test(line)) {
-      const re = BULLET.test(line) ? BULLET : NUMBERED;
+    } else if (BULLET.test(line)) {
       const items = [];
-      for (; i < lines.length && re.test(lines[i]); i++) items.push(parseInline(/** @type {RegExpExecArray} */ (re.exec(lines[i]))[1]));
-      blocks.push({ type: re === BULLET ? 'ul' : 'ol', items });
+      for (; i < lines.length && BULLET.test(lines[i]); i++) items.push(parseInline(/** @type {RegExpExecArray} */ (BULLET.exec(lines[i]))[1]));
+      blocks.push({ type: 'ul', items });
+    } else if (NUMBERED.test(line)) {
+      const items = [];
+      /** @type {number[]} */
+      const numbers = [];
+      for (; i < lines.length && NUMBERED.test(lines[i]); i++) {
+        const m = /** @type {RegExpExecArray} */ (NUMBERED.exec(lines[i]));
+        numbers.push(Number(m[1]));
+        items.push(parseInline(m[2]));
+      }
+      // Agents refer to questions by number: keep an increasing numbering as written
+      // (a revised "4." and a new "7."); a "1. 1. 1." list counts up from its first number.
+      const increasing = numbers.every((n, k) => k === 0 || n > numbers[k - 1]);
+      blocks.push({ type: 'ol', items, numbers: increasing ? numbers : numbers.map((_, k) => numbers[0] + k) });
     } else if (QUOTE.test(line)) {
       const body = [];
       for (; i < lines.length && QUOTE.test(lines[i]); i++) body.push(/** @type {RegExpExecArray} */ (QUOTE.exec(lines[i]))[1]);
       blocks.push({ type: 'quote', inline: withBreaks(body) });
     } else {
       const body = [];
-      for (; i < lines.length && lines[i].trim() && (body.length === 0 || !startsBlock(lines[i])); i++) body.push(lines[i]);
+      for (; i < lines.length && lines[i].trim() && (body.length === 0 || !(startsBlock(lines[i]) || tableAt(lines, i))); i++) body.push(lines[i]);
       blocks.push({ type: 'p', inline: withBreaks(body) });
     }
   }
@@ -125,9 +180,29 @@ export function renderMarkdown(text, doc = document) {
   for (const b of parseMarkdown(text)) {
     if (b.type === 'code') {
       frag.appendChild(doc.createElement('pre')).appendChild(doc.createElement('code')).textContent = b.text;
+    } else if (b.type === 'table') {
+      const wrap = frag.appendChild(doc.createElement('div'));
+      wrap.className = 'table-wrap';
+      const table = wrap.appendChild(doc.createElement('table'));
+      /** @param {Node} parent @param {Inline[][]} cells @param {'th' | 'td'} tag */
+      const addRow = (parent, cells, tag) => {
+        const tr = parent.appendChild(doc.createElement('tr'));
+        cells.forEach((c, k) => {
+          const cell = tr.appendChild(doc.createElement(tag));
+          if (b.align[k]) cell.className = `align-${b.align[k]}`;
+          addInline(cell, c);
+        });
+      };
+      addRow(table.appendChild(doc.createElement('thead')), b.head, 'th');
+      const body = table.appendChild(doc.createElement('tbody'));
+      for (const r of b.rows) addRow(body, r, 'td');
     } else if ('items' in b) {
       const list = frag.appendChild(doc.createElement(b.type));
-      for (const item of b.items) addInline(list.appendChild(doc.createElement('li')), item);
+      b.items.forEach((item, k) => {
+        const li = list.appendChild(doc.createElement('li'));
+        if (b.type === 'ol') li.value = b.numbers[k];
+        addInline(li, item);
+      });
     } else {
       const tag = b.type === 'h' ? `h${b.level + 3}` : b.type === 'quote' ? 'blockquote' : 'p';
       addInline(frag.appendChild(doc.createElement(tag)), b.inline);

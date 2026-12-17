@@ -1051,10 +1051,12 @@ owner has used v1:
   refusal rate from 99% to 54%). Keep the human approval gates in §10.6 and store
   playbook learnings as references with provenance, not as new rules.
 - **Permissions** `[DECIDED]` *(G19)*. The skill pre-approves only its own CLI through
-  `allowed-tools` in its frontmatter, so listen, patch and say never prompt. The exact
-  pattern is verified in Phase 0. A `Notification` hook in the skill's frontmatter
-  (`permission_prompt`, `idle_prompt`) shows a UI banner when the agent is waiting, with an
-  optional desktop notification. The user approves in the terminal, as today. The skill
+  `allowed-tools` in its frontmatter, so listen, patch and say never prompt. Phase 0
+  (T0.10) found that this grant ends when the user next types in the terminal, so at
+  setup the skill also offers, with the user's consent, the same narrow rule plus a
+  `Notification` hook (`permission_prompt`, `elicitation_dialog`) in the project's
+  `.claude/settings.local.json` (`init --settings`). The hook shows a UI banner when the
+  agent is waiting for an answer in the terminal, with an optional desktop notification. The user approves in the terminal, as today. The skill
   never changes the permission mode. Approving from the UI through a `PermissionRequest`
   hook is a possible later opt-in.
 - **Commands stored in repo files** `[DECIDED]` *(G21)*. `command_passes` detectors and
@@ -1272,7 +1274,7 @@ disagree, this log wins.
 | G16 | **Auto-triggering:** only on explicit request, or in a repo that already has `.vision-ide/` when the user asks about planning, roadmap, what's next, concerns or review. Elsewhere it may suggest itself but never sets itself up. Description excludes image/computer-vision tasks. `init` offers a CLAUDE.md/AGENTS.md pointer line. | §0, §12 |
 | G17 | v1 workflows: `init`, `grill`, `expand-node`, `concern-check`, `research`, `review`. Phase 4 adds `execute-leaf`, `reconcile`, `adopt`. Workflows are YAML recipes the agent reads; the server only validates them. | §10.2, §15 Q7 |
 | G18 | `/vision-ide` starts the server detached or reuses a running one (`runtime/server.json`), opens the default browser, prints the URL; `stop` ends it. | §7.1, §12 |
-| G19 | **Permissions:** `allowed-tools` pre-approves only the skill's own CLI (pattern verified in Phase 0). A `Notification` hook in the skill frontmatter (`permission_prompt`, `idle_prompt`) shows a UI banner, plus an optional desktop notification. The user approves in the terminal. The skill never changes the permission mode. Approving from the UI via `PermissionRequest` = possible later opt-in. | §11 |
+| G19 | **Permissions:** `allowed-tools` pre-approves only the skill's own CLI (pattern verified in Phase 0); since that grant ends at the user's next terminal message, `init --settings` offers the same rule and the banner hook in `.claude/settings.local.json`, with consent (T0.10). A `Notification` hook (`permission_prompt`, `elicitation_dialog`; `idle_prompt` dropped in T0.10, since waiting idle is the loop's normal state) shows a UI banner, plus an optional desktop notification. The user approves in the terminal. The skill never changes the permission mode. Approving from the UI via `PermissionRequest` = possible later opt-in. | §11 |
 | G20 | **Small footprint principle** (§2 p15). | new |
 | G21 | Shell commands from `.vision-ide/` (`command_passes`, `done_when`) run only after one-time approval in the UI, stored in `runtime/` by content hash. Commands from the shipped library run freely. | §11 |
 | G22 | The implementing agent drafts the ~25 starting concerns from the §4.4 standards; the owner reviews them as one batch. Shipped in the skill's `concerns/`; projects add or override in `.vision-ide/concerns/`. | §4.4 |

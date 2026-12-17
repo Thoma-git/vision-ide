@@ -28,7 +28,7 @@ test('serve starts a background server; a second serve returns the same URL', (t
   assert.equal(again.status, 0);
   assert.equal(again.stdout, `vision-ide server already running: ${url}\n`);
   assert.equal(serverInfo(visionDir).pid, info.pid, 'the same server');
-  assert.equal(cli('status', '--dir', root).stdout, `server: running at ${url} (pid ${info.pid}, since ${info.started})\nagent: offline (no listener; handled up to #0)\n`);
+  assert.equal(cli('status', '--dir', root).stdout, `server: running at ${url} (pid ${info.pid}, since ${info.started})\nagent: offline (no listener; handled up to #0)\npermissions: vision-ide's commands ask before they run here (vision-ide init --settings stops that)\n`);
 });
 
 test('stop removes server.json and frees the port', async (t) => {
@@ -43,7 +43,7 @@ test('stop removes server.json and frees the port', async (t) => {
   });
   assert.ok(refused, 'nothing listens on the port any more');
   assert.equal(cli('stop', '--dir', root).stdout, 'vision-ide server was not running\n');
-  assert.equal(cli('status', '--dir', root).stdout, 'server: not running (start it with vision-ide serve)\nagent: offline (no listener; handled up to #0)\n');
+  assert.equal(cli('status', '--dir', root).stdout, 'server: not running (start it with vision-ide serve)\nagent: offline (no listener; handled up to #0)\npermissions: vision-ide\'s commands ask before they run here (vision-ide init --settings stops that)\n');
 });
 
 test('a server.json whose pid is not our server is never signalled, and is replaced', (t) => {

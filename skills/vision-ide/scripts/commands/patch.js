@@ -1,13 +1,16 @@
 // @ts-check
 /**
  * `vision-ide patch [--check] [--json] [--file f] [--dir path]`: apply a patch to
- * .vision-ide/ (design §5.2). The patch is JSON, read from --file or from stdin.
+ * .vision-ide/ (design §5.2). The patch is YAML or JSON (JSON is tried first), read from
+ * --file or from stdin. Agents send YAML: Claude Code can't check a shell command that
+ * holds `{"` and always asks before running it, even when an allow rule matches.
  * Exit code 0 when the patch is valid (and, without --check, written), 1 otherwise.
  */
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { formatPatchResult, applyPatch } from '../lib/patch.js';
 import { findProject } from '../lib/project.js';
+import { parseYamlMap } from '../lib/yaml-io.js';
 
 /**
  * @param {string[]} argv
@@ -38,15 +41,22 @@ export async function run(argv) {
       return fail(`can't read ${values.file}: ${/** @type {Error} */ (err).message}`);
     }
   } else if (values.file === undefined && process.stdin.isTTY) {
-    return fail('pipe the patch JSON on stdin, or pass --file <path>');
+    return fail('pipe the patch (YAML or JSON) on stdin, or pass --file <path>');
   } else {
     text = readFileSync(0, 'utf8');
   }
   let patch;
   try {
     patch = JSON.parse(text);
-  } catch (err) {
-    return fail(`the patch is not valid JSON: ${/** @type {Error} */ (err).message}`);
+  } catch (jsonError) {
+    if (/^\s*[[{]/.test(text)) return fail(`the patch is not valid JSON: ${/** @type {Error} */ (jsonError).message}`);
+    try {
+      patch = parseYamlMap(text);
+    } catch (err) {
+      const e = /** @type {Error & { line?: number }} */ (err);
+      const why = e.message.replace(/^(line \d+: )?(invalid YAML: )?/, '');
+      return fail(`the patch is not valid YAML${e.line ? ` (line ${e.line})` : ''}: ${why}`);
+    }
   }
 
   const project = findProject(values.dir ?? process.cwd());

@@ -3,6 +3,10 @@
  * `vision-ide say [--status working|waiting] [--node id] [--file f] [text…]`: post a
  * markdown message to the page's chat (design §6.3). The page renders it as text, never
  * as raw HTML. `--status` also sets the agent status shown in the page.
+ *
+ * Without text and --file, the message is read from stdin, so the agent can pass markdown
+ * in a quoted heredoc (`<<'EOF'`): backticks and `$` then reach the page unchanged.
+ * `--file -` reads stdin too.
  */
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
@@ -28,11 +32,13 @@ export async function run(argv) {
   if (values.status !== undefined && values.status !== 'working' && values.status !== 'waiting') return fail('--status is working or waiting');
   let text;
   try {
-    text = values.file !== undefined ? readFileSync(values.file, 'utf8') : positionals.join(' ');
+    if (values.file !== undefined) text = readFileSync(values.file === '-' ? 0 : values.file, 'utf8');
+    else if (positionals.length) text = positionals.join(' ');
+    else text = process.stdin.isTTY ? '' : readFileSync(0, 'utf8');
   } catch (err) {
     return fail(`can't read ${values.file}: ${/** @type {Error} */ (err).message}`);
   }
-  if (!text.trim()) return fail('nothing to say: give the text, or --file <path>');
+  if (!text.trim()) return fail('nothing to say: give the text, --file <path>, or the text on stdin');
   const project = findProject(values.dir ?? process.cwd());
   if (!project) return fail('no .vision-ide/ folder here or above (run init first)');
   const info = await liveServer(project.visionDir);

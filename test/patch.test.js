@@ -406,6 +406,20 @@ test('vision-ide patch: a rejection prints one line per error and exits 1; --jso
   assert.equal(check.stdout, `wrote   ${AUTH}\npatch --check: ok, nothing written (1 file would change)\n`);
 });
 
+test('vision-ide patch: YAML works like JSON, and a YAML error names its line', (t) => {
+  const root = dirname(project(t));
+  const yaml = ['ops:', '  - op: update', '    id: auth', '    add:', '      tags: [from-yaml]', '    set:', "      summary: 'Login, sessions: and passkeys.'", ''].join('\n');
+  const r = cli(['patch', '--dir', root], yaml);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const written = readFileSync(join(root, '.vision-ide', AUTH), 'utf8');
+  assert.match(written, /^summary: "Login, sessions: and passkeys\."$/m);
+  assert.match(written, /^tags: \[from-yaml\]$/m);
+  const bad = cli(['patch', '--dir', root], 'ops:\n  - op: update\n    id: auth\n    set:\n      title: Auth: v2\n');
+  assert.equal(bad.status, 1);
+  assert.match(bad.stderr, /^vision-ide patch: the patch is not valid YAML \(line 5\): /);
+  assert.match(cli(['patch', '--dir', root], '- just\n- a list\n').stderr, /must be a map/);
+});
+
 test('vision-ide patch: bad JSON and unknown options exit 1 with a message', (t) => {
   const root = dirname(project(t));
   const r = cli(['patch', '--dir', root], '{ops: oops}');

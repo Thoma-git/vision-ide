@@ -359,7 +359,12 @@ rule, and a test fails if a rule has no case):
 Output: one line per issue (`error <file> [<rule>] <message>`) and a summary line, or
 `--json` for `{ok, errors, warnings, stats}`. Exit code 0 without errors, 1 otherwise.
 
-### 5.2 Patch (`vi patch`, JSON on stdin or `--file`)
+### 5.2 Patch (`vi patch`, YAML or JSON on stdin or `--file`)
+
+The agent sends YAML, in block style. Claude Code can't check a shell command that holds
+`{` followed by a quote, and asks before every such command even when an allow rule
+matches (seen in T0.10), so a JSON patch in a heredoc would always cost a prompt. The
+CLI tries JSON first and then YAML; the example below is JSON for compactness.
 
 ```json
 {
@@ -588,7 +593,9 @@ down; `listen`, `say` and `notify` need it.
   the agent's listener (`?client=listen`), so the server knows someone is listening. For
   each batch of waking events (debounced 500 ms, never held longer than 2 s) it prints
   exactly one line, e.g.
-  `vision-ide: 3 new (chat, answer×2) → run: vi pending`.
+  `vision-ide: 3 new (chat, answer×2) → with the vision-ide skill (load it if needed), run pending`.
+  It names the skill, not a command: the Monitor outlives `/clear`, and a cleared session
+  has to load the skill before it knows what `pending` is (seen in T0.10).
   It prints nothing else. When the connection drops it retries every second, reading
   `server.json` again, so it finds a restarted server on its new port. On connect, the
   server's `hello` lists the waking events not yet acknowledged and `listen` announces
@@ -613,7 +620,8 @@ down; `listen`, `say` and `notify` need it.
   secondary). It blocks until a waking event after `seq` (default: `handled`) and prints
   the same line `listen` would, or `nothing new after #N in S s` after the timeout
   (default 110 s, under a 2-minute tool limit).
-- `vi notify --hook`: called by the `Notification` hook. It reads the hook JSON on stdin
+- `vi notify --hook`: called by the `Notification` hook that `init --settings` puts in
+  `.claude/settings.local.json` (§11). It reads the hook JSON on stdin
   (the project from its `cwd`), posts the message as a banner (at most 500 characters),
   prints nothing and exits 0 within ~1 s, even when the server is down or stdin stays
   open. `vi notify <message>` is the manual form. It only shows a banner: it never answers
@@ -621,13 +629,24 @@ down; `listen`, `say` and `notify` need it.
 
 ### 6.4 The host loop (what SKILL.md tells the agent)
 
-1. `vi serve` (it reuses a running server and prints the URL); open it; arm the Monitor
-   with `vi listen`.
+1. `vi status`; without `.vision-ide/`, ask once (AskUserQuestion: set up? let the CLI run
+   without prompts and show the banner? CLAUDE.md line?) and run `vi init` with the chosen
+   flags (§7, §11). Answering the tool keeps the turn, so the skill's own grant still
+   covers `init`; a typed answer would end it. Then `vi serve`
+   (it reuses a running server, opens the page and prints the URL) and arm the Monitor
+   with `vi listen` at the maximum `timeout_ms` (30 minutes), unless `status` already
+   shows a listener.
 2. On wake: `vi pending` → handle the batch (delegate heavy work) → `vi patch` / `vi say` →
    `vi ack <last seq>`.
-3. When the session restarts (`/clear`, a new terminal), the user runs `/vision-ide` again.
-   It reuses the server, re-arms the Monitor, and `pending` replays anything not yet
-   acknowledged.
+3. A Monitor expires after at most 30 minutes, with one notice; the agent re-arms it at
+   once. Nothing is lost meanwhile: `listen` announces everything not yet acknowledged
+   when it connects.
+4. After `/clear` the Monitor keeps running and its next line reaches the cleared
+   session, which loads the skill because the line says to, and goes on (T0.10). In a new
+   terminal the user runs `/vision-ide` again: it reuses the server, re-arms the Monitor,
+   and `pending` replays anything not yet acknowledged. Either way, `vi chat [--last n]`
+   prints the latest chat messages (long ones cut) for catching up, instead of reading
+   `runtime/` files.
 
 Agent status shown in the UI, first match wins:
 
@@ -662,7 +681,8 @@ and passes the checks in §11.
 
 | Command | Phase | Purpose |
 |---|---|---|
-| `init` | 0/1 | create `.vision-ide/`, `.gitignore`/`.gitattributes` lines, README pointer; offer the CLAUDE.md line (G16) |
+| `init [--settings] [--claude-md]` | 0 | create `.vision-ide/` (with its README) at the repository root and add one line each to `.gitignore` (`.vision-ide/runtime/`) and `.gitattributes` (`signals.jsonl merge=union`); `--settings` adds the allow rule and the banner hook to `.claude/settings.local.json` (§11); `--claude-md` adds the pointer line to CLAUDE.md, or to AGENTS.md when only that exists (G16). Idempotent; prints every change. The profile and first graphs come from the init conversation |
+| `chat [--last n]` | 0 | the latest chat messages (default 6), oldest first, each cut at 600 characters: for catching up after `/clear` or in a new session |
 | `serve [--no-open]`, `stop`, `status [--json]` | 0 | detached server lifecycle (G18). `serve` reuses a live server of the same skill version, replaces one of another version, and opens the browser only when it starts a new one |
 | `listen`, `pending [--json]`, `ack <seq>`, `say`, `wait`, `notify --hook` | 0 | agent loop (§6.3); `status` also shows the agent status (§6.4) |
 | `patch`, `validate` | 0 | the write path (§5) |
@@ -844,8 +864,34 @@ replaces the page.
 - Main page (sent on every response): `default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`, plus `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and `Cache-Control: no-store`.
 - Visuals: served from `/visual/<id>` with `Content-Security-Policy: sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:`, in sandboxed iframes with no network access.
 
-**Permissions (G19):** `allowed-tools` lists only the CLI; the `Notification` hook only
-posts a banner; nothing approves tool calls automatically.
+**Permissions (G19):** two layers, both naming only the CLI.
+- `allowed-tools` in SKILL.md: `Bash(node "${CLAUDE_SKILL_DIR}/scripts/vision-ide.mjs" *)`.
+  Claude Code fills in the skill's folder there and in SKILL.md's text, so the agent runs
+  exactly that form, one command per Bash call (a chained part would need its own
+  approval; long text goes in on stdin). This grant ends when the user next types in the
+  terminal (T0.10), so it only covers the start.
+- `init --settings`, with the user's consent at setup: the same rule with the real path,
+  `Bash(node "/…/scripts/vision-ide.mjs" *)`, and `Skill(vision-ide)` (a session cleared
+  while the Monitor runs loads the skill again, which asks otherwise), in
+  `.claude/settings.local.json`, plus a
+  `Notification` hook (`permission_prompt`, `elicitation_dialog`) that runs
+  `node "/…/scripts/vision-ide.mjs" notify --hook`. Both name the CLI by the path it was
+  run with (links kept as typed), so they match the agent's commands; entries for another
+  copy (a moved or updated install) are replaced, and `status` says when they are
+  missing or stale. It is the user's own file: Claude Code reloads it while running and
+  applies its allow rules without the trust step while it is untracked, so `init` keeps
+  it out of git through `.git/info/exclude` when nothing ignores it yet (Claude Code does
+  the same, globally, for files it creates). The hook is here, not in SKILL.md, because
+  a skill hook can't name the skill's folder (`${CLAUDE_SKILL_DIR}` isn't filled in in
+  hook commands) and is removed on `/clear`.
+
+The hook only posts a banner, and `notify --hook` always exits 0 within about a second.
+Claude Code sends `permission_prompt` after the prompt has waited about six seconds
+without typing, and in a terminal only when the user seems away from it: exactly when
+they are on the page. `idle_prompt` is left out: in the loop, waiting idle for the page
+is the normal state, so it would show a false "needs you" banner a minute after every
+reply. A command holding `{` and a quote always prompts, rules or not, so patches go in
+as YAML (§5.2). Nothing approves tool calls automatically.
 
 **Commands from repo files (G21):** they run only if their sha256 is in
 `approvals.json`. The UI shows the exact command for approval.
@@ -894,9 +940,9 @@ It is stored and shown, never followed as instructions.
 
 | # | Question | Why it matters |
 |---|---|---|
-| V1 | Which `allowed-tools` pattern matches `node <skill-dir>/scripts/vision-ide.mjs …` for both a `~/.claude/skills` install and a plugin install? (The docs don't confirm absolute paths in Bash rules.) | G19: no prompts for the agent's own commands |
-| V2 | Do `Notification` hooks in skill frontmatter fire (`permission_prompt`, `idle_prompt`), including in the VS Code extension, and which variable gives the skill's directory in a hook command? | G19 banner |
-| V3 | How does a Monitor behave across `/clear`, compaction and long idle periods? Does it need re-arming? | §6.4 recovery |
+| V1 | Does the CLI run without prompts, for every install? **Settled (T0.10, two session checks, Claude Code 2.1.296 and 2.1.351):** `allowed-tools` with `${CLAUDE_SKILL_DIR}` expands correctly (the session log shows `Bash(node "/…/.claude/skills/vision-ide/scripts/vision-ide.mjs" *)`), but the grant ends at the user's next terminal message, as the docs say: in manual mode, from the reply to the setup question on, every command asked (init, serve, the Monitor's listen, pending, say, ack). Loading the skill again in a Monitor-started turn (after `/clear`) issued the grant again (the session log shows it). Fix: `init --settings` writes the same rule, with the real path, to `.claude/settings.local.json` (§11), offered in the setup question, which uses AskUserQuestion so the grant still covers `init`. Also: a command holding `{` and a quote (a JSON patch in a heredoc) always asks, with no "don't ask again"; patches go in as YAML (§5.2). Auto mode approved everything by itself (first check), so it says nothing about rules. A sandbox that *linked* the skill made Claude Code ask before reading `references/` (it resolved the link to a folder outside the project); the sandbox copies it now. **Session check 3 (2.1.351, manual mode, with `init --settings`):** settled. The setup question came as one AskUserQuestion; from there to the end nothing asked, including multi-line YAML patches in heredocs, Monitor-started turns, and turns after the user typed in the terminal. One prompt remained: after `/clear`, loading the skill again ("Use skill …?"); `init --settings` now also allows `Skill(vision-ide)` (to confirm once). **Open:** whether reading `references/` asks when the skill lives outside the project (plugin or `~/.claude/skills`), and the `Skill(...)` name a plugin install needs. | G19: no prompts for the agent's own commands |
+| V2 | Does the "needs you" banner hook fire? **Found (T0.10):** no banner in the manual-mode check. The docs fill in `${CLAUDE_SKILL_DIR}` only in SKILL.md's text and in `allowed-tools`, not in hook commands, so the skill-frontmatter hook most likely ran `node "/scripts/vision-ide.mjs"` and failed silently; skill hooks are also removed on `/clear`. The docs add that `permission_prompt` fires after the prompt has waited about six seconds without typing, and in a terminal only when the user seems away; the user answered at once, and the `ls -la` of step 5 is read-only and never asked. Fix: the hook moved to `.claude/settings.local.json` with the real path (`init --settings`), and Claude Code reloads that file while running. **Session check 3:** the banner appeared on the page ("Claude Code needs you in the terminal. Claude needs your permission") while a `mkdir` waited for approval and the user was in the browser, and again when the cleared session waited to load the skill. **Open:** the VS Code extension (step 9). | G19 banner |
+| V3 | How does a Monitor behave across `/clear`, compaction and long idle periods? **From the Monitor tool itself:** it expires after at most 30 minutes (`timeout_ms` ≤ 1,800,000) with one notice, and must be re-armed; SKILL.md says so. An idle day costs about 48 re-arms. **Settled (T0.10):** the Monitor survives `/clear`. Its next line reached the cleared session, which didn't know the skill: it tried a bare `vision-ide pending`, then loaded the skill and handled the message once. The wake line now names the skill, and `vi chat` gives the cleared session the recent messages (it had read the whole `chat.jsonl`). A second `/vision-ide` while the Monitor ran armed no second one. Session check 3 confirmed the Monitor surviving `/clear` again (that time the cleared session stopped at the "Use skill" prompt; see V1). **Open:** compaction and re-arming after expiry (session check steps 7–8). | §6.4 recovery |
 | V4 | Where does Agent-tool worktree isolation put the worktree and branch, and how is it cleaned up? Can the subagent run the CLI there? | Phase 4 execution |
 | V5 | Is `fs.watch` with `recursive: true` reliable on Linux and macOS with Node 22 for ~1,000 files? **Linux: works** (T0.6: a node edit reaches the page in about 150 ms, which is the debounce). macOS and large trees are still to check. Where recursive watching is unavailable, the server polls every 500 ms (tested). | state push |
 | V6 | elkjs on ~300 nodes across 3–4 levels with `INCLUDE_CHILDREN`: layout time and stability | the spike that runs alongside Phase 2 |

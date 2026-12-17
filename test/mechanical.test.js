@@ -270,7 +270,7 @@ test('an answer event writes the decision, links it, and still wakes the agent',
   assert.equal(r.status, 200, r.text);
   const d = JSON.parse(r.text).results[0].decision;
   await waitFor(() => listen.lines().length === 1, 3000, 'the wake line');
-  assert.deepEqual(listen.lines(), ['vision-ide: 1 new (answer) → run: vision-ide pending']);
+  assert.deepEqual(listen.lines(), ['vision-ide: 1 new (answer) → with the vision-ide skill (load it if needed), run pending']);
   assert.equal(cli('pending', '--dir', root).stdout, `#1 answer ${Q1} → B (note: "we run Redis already") ⇒ ${d}\nwhen handled: vision-ide ack 1\n`);
 
   const index = buildIndex(visionDir);

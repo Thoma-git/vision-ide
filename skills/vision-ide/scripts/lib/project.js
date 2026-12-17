@@ -27,3 +27,18 @@ export function findProject(start) {
     dir = parent;
   }
 }
+
+/**
+ * The root of the git repository around a folder (the nearest folder holding `.git`).
+ * @param {string} start
+ * @returns {string | null}
+ */
+export function findRepoRoot(start) {
+  let dir = resolve(start);
+  for (;;) {
+    if (existsSync(join(dir, '.git'))) return dir;
+    const parent = dirname(dir);
+    if (parent === dir) return null;
+    dir = parent;
+  }
+}

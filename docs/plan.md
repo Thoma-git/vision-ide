@@ -142,7 +142,9 @@ T0.1 ─► T0.2 ─► T0.3 ─► T0.4 ─┬─► T0.5
 
 ### T0.10 SKILL.md v0 and Claude Code wiring (G16, G19; verify V1–V3)
 - Turn the draft `skills/vision-ide/SKILL.md` into a working v0: start/resume, the loop,
-  the rules, the `allowed-tools` pattern, and the `Notification` hook.
+  the rules, the `allowed-tools` pattern, and the `Notification` hook (both also through
+  `init --settings` in `.claude/settings.local.json`, since the skill's own grant ends at
+  the user's next terminal message: found in the session check).
 - Settle V1–V3 from design §14 by trying them in a real session, and write the findings
   into design §14.
 - **Accept** (manual checklist in a real Claude Code session, plus the skill-creator eval

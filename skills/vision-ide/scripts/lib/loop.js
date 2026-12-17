@@ -18,11 +18,13 @@ function countTypes(events) {
 
 /**
  * The one line `listen` prints per batch: it becomes the agent's wake-up notification.
+ * It names the skill rather than a command, because the Monitor outlives /clear: a
+ * cleared session has forgotten the skill and must load it before running `pending`.
  * @param {EventRef[]} events  waking events
  * @returns {string}
  */
 export function wakeLine(events) {
-  return `vision-ide: ${events.length} new (${countTypes(events)}) → run: vision-ide pending`;
+  return `vision-ide: ${events.length} new (${countTypes(events)}) → with the vision-ide skill (load it if needed), run pending`;
 }
 
 /**

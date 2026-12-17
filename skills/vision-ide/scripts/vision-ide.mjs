@@ -24,7 +24,10 @@ import { skillVersion } from './lib/version.js';
 
 /** @type {readonly Command[]} */
 export const COMMANDS = Object.freeze([
-  { name: 'init', args: '', summary: 'create .vision-ide/ in this repo', task: 'T0.10' },
+  {
+    name: 'init', args: '[--settings] [--claude-md] [--dir path]', summary: 'create .vision-ide/ in this repo; add the .gitignore/.gitattributes lines', task: 'T0.10',
+    run: async (argv) => (await import('./commands/init.js')).run(argv),
+  },
   {
     name: 'serve', args: '[--no-open] [--dir path]', summary: 'start the server in the background (or reuse it); print the URL', task: 'T0.6',
     run: async (argv) => (await import('./commands/serve.js')).run(argv),
@@ -50,8 +53,12 @@ export const COMMANDS = Object.freeze([
     run: async (argv) => (await import('./commands/ack.js')).run(argv),
   },
   {
-    name: 'say', args: '[--status s] [--node id] [--file f] <text>', summary: 'post a message to the page', task: 'T0.7',
+    name: 'say', args: '[--status s] [--node id] [--file f] [text | stdin]', summary: 'post a message to the page', task: 'T0.7',
     run: async (argv) => (await import('./commands/say.js')).run(argv),
+  },
+  {
+    name: 'chat', args: '[--last n] [--dir path]', summary: "print the page's latest chat messages (catching up after /clear)", task: 'T0.10',
+    run: async (argv) => (await import('./commands/chat.js')).run(argv),
   },
   {
     name: 'wait', args: '[--after seq] [--timeout s]', summary: 'block until new events (hosts without a Monitor)', task: 'T0.7',
@@ -62,7 +69,7 @@ export const COMMANDS = Object.freeze([
     run: async (argv) => (await import('./commands/notify.js')).run(argv),
   },
   {
-    name: 'patch', args: '[--check] [--json] [--file f] [--dir path]', summary: 'apply a validated change to .vision-ide/ (JSON on stdin)', task: 'T0.4',
+    name: 'patch', args: '[--check] [--json] [--file f] [--dir path]', summary: 'apply a validated change to .vision-ide/ (YAML or JSON on stdin)', task: 'T0.4',
     run: async (argv) => (await import('./commands/patch.js')).run(argv),
   },
   {

@@ -42,9 +42,15 @@ test('the loop-test page: chat to pending, say to the page, offline and terminal
   await page.until(`${STATUS} === 'working'`);
   assert.equal(await page.evaluate("document.querySelectorAll('.msg-user').length"), 1, 'shown once, though it came back on the stream too');
 
-  // A `say` reply appears, rendered as markdown; HTML in it stays text.
-  assert.equal(cli('say', '--dir', root, '--node', 'auth', '**Passkeys** fit. <img src=x onerror="document.title=1">').status, 0);
+  // A `say` reply appears, rendered as markdown (tables too); HTML in it stays text.
+  const reply = '**Passkeys** fit. <img src=x onerror="document.title=1">\n\n| Option | Cost |\n|---|--:|\n| passkeys | 2 |'
+    + '\n\n4. four\n7. seven\n\n*see **this** now*';
+  assert.equal(cli('say', '--dir', root, '--node', 'auth', reply).status, 0);
   await page.until("document.querySelector('.msg-agent strong')?.textContent === 'Passkeys'");
+  assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.msg-agent th, .msg-agent td')].map((c) => c.textContent + (c.className ? '/' + c.className : ''))"),
+    ['Option', 'Cost/align-right', 'passkeys', '2/align-right']);
+  assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.msg-agent ol li')].map((li) => li.value)"), [4, 7]);
+  assert.equal(await page.evaluate("document.querySelector('.msg-agent em strong')?.textContent"), 'this');
   assert.equal(await page.evaluate("document.querySelectorAll('#messages img').length"), 0);
   assert.match(await page.evaluate("document.querySelector('.msg-agent').textContent"), /<img src=x onerror="document.title=1">/);
   cli('ack', '1', '--dir', root);

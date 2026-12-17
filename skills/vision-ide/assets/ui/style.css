@@ -85,6 +85,12 @@ main { flex: 1; display: grid; grid-template-columns: minmax(260px, 2fr) 3fr; mi
 .msg blockquote { border-left: 3px solid var(--line); padding-left: 10px; color: var(--muted); }
 .msg h4, .msg h5, .msg h6 { margin: 8px 0 2px; font-size: 15px; }
 .msg a { color: var(--accent); }
+.msg .table-wrap { overflow-x: auto; margin: 6px 0; }
+.msg table { border-collapse: collapse; font-size: 14px; }
+.msg th, .msg td { border: 1px solid var(--line); padding: 4px 10px; text-align: left; vertical-align: top; }
+.msg th { background: var(--bg); font-weight: 600; }
+.msg .align-center { text-align: center; }
+.msg .align-right { text-align: right; }
 
 #composer { border-top: 1px solid var(--line); padding: 12px 20px; background: var(--panel); display: flex; flex-direction: column; gap: 8px; }
 #composer textarea { width: 100%; resize: vertical; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }

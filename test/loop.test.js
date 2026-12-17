@@ -28,7 +28,7 @@ test('a batch of 3 waking events yields exactly one listen line; mechanical even
 
   await post(info, [CHAT, ANSWER1, ANSWER2, MOVE]);
   await sleep(1200);
-  assert.deepEqual(listen.lines(), ['vision-ide: 3 new (chat, answer×2) → run: vision-ide pending']);
+  assert.deepEqual(listen.lines(), ['vision-ide: 3 new (chat, answer×2) → with the vision-ide skill (load it if needed), run pending']);
 
   await post(info, [MOVE]);
   await sleep(800);
@@ -37,7 +37,7 @@ test('a batch of 3 waking events yields exactly one listen line; mechanical even
   // Three separate sends in quick succession are one batch, too.
   for (const type of ['review', 'research', 'chat']) await post(info, type === 'chat' ? CHAT : { type, node: 'auth' });
   await sleep(1200);
-  assert.deepEqual(listen.lines().slice(1), ['vision-ide: 3 new (review, research, chat) → run: vision-ide pending']);
+  assert.deepEqual(listen.lines().slice(1), ['vision-ide: 3 new (review, research, chat) → with the vision-ide skill (load it if needed), run pending']);
 });
 
 test('pending lists what is not acknowledged; after ack it prints only the empty-state line', async (t) => {
@@ -89,13 +89,13 @@ test('after the server is killed and restarted, unacknowledged events are replay
   assert.equal(cli('pending', '--dir', root).stdout, `#2 answer ${Q1} → B ⇒ ${d1}\n#3 answer ${Q2} → "5 tries a minute" ⇒ ${d2}\nwhen handled: vision-ide ack 3\n`);
   const fresh = startListen(t, root); // e.g. after /clear: the Monitor is armed again
   await waitFor(() => fresh.lines().length === 1, 3000, 'the replayed wake line');
-  assert.deepEqual(fresh.lines(), ['vision-ide: 2 new (answer×2) → run: vision-ide pending']);
+  assert.deepEqual(fresh.lines(), ['vision-ide: 2 new (answer×2) → with the vision-ide skill (load it if needed), run pending']);
 
   // The listener that lived through the crash reconnected, and does not repeat itself.
   await waitFor(async () => (await agent(next)).listeners === 2, 5000, 'the old listener to reconnect');
   await post(next, { type: 'review', node: 'auth' });
   await waitFor(() => before.lines().length === 2, 3000, 'a line for the new event');
-  assert.equal(before.lines()[1], 'vision-ide: 1 new (review) → run: vision-ide pending');
+  assert.equal(before.lines()[1], 'vision-ide: 1 new (review) → with the vision-ide skill (load it if needed), run pending');
 });
 
 test('a say message appears on the SSE stream and in chat.jsonl', async (t) => {
@@ -110,7 +110,23 @@ test('a say message appears on the SSE stream and in chat.jsonl', async (t) => {
   const lines = readFileSync(join(visionDir, 'runtime', 'chat.jsonl'), 'utf8').trim().split('\n');
   assert.equal(JSON.parse(lines[0]).text, 'Passkeys fit **well**.');
 
+  // Markdown on stdin (a quoted heredoc in the agent's shell) arrives unchanged.
+  const md = 'Use `npm test`; it costs $0.\n\n- one\n- two';
+  const from = stream.frames.length;
+  const piped = spawnSync(process.execPath, [CLI, 'say', '--dir', root], { input: md, encoding: 'utf8' });
+  assert.equal(piped.status, 0, piped.stderr);
+  const stdinChat = await stream.next('chat', 1000, from);
+  assert.equal(stdinChat?.data[0].text, md);
+
   assert.equal(cli('say', '--dir', root, '--status', 'busy', 'x').status, 1);
+
+  // `chat` prints the latest messages for catching up, long ones cut.
+  await post(info, [CHAT]);
+  assert.equal(cli('say', '--dir', root, 'x'.repeat(700)).status, 0);
+  assert.equal(cli('chat', '--dir', root, '--last', '2').stdout,
+    `user #1 @auth: can we use passkeys?\n\nyou (agent): ${'x'.repeat(600)}… [cut, 700 chars]\n`);
+  assert.match(cli('chat', '--dir', root).stdout, /^you \(agent\) @auth: Passkeys fit \*\*well\*\*\.$/m);
+  assert.equal(cli('chat', '--dir', root, '--last', '0').status, 1);
   cli('stop', '--dir', root);
   const down = cli('say', '--dir', root, 'hello?');
   assert.equal(down.status, 1);
@@ -177,7 +193,7 @@ test('wait prints the wake line when a waking event arrives, and says so when no
   await sleep(300);
   await post(info, [MOVE, CHAT]);
   assert.equal(await exited, 0);
-  assert.equal(out, 'vision-ide: 1 new (chat) → run: vision-ide pending\n');
+  assert.equal(out, 'vision-ide: 1 new (chat) → with the vision-ide skill (load it if needed), run pending\n');
 });
 
 test('ack works while the server is down', async (t) => {
