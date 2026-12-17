@@ -114,10 +114,15 @@ As in VISION.md §5, with the G12/G13 changes:
 ### 4.2 Ids (G12)
 
 - Nodes: a stable slug (`backend-auth`), unique across both graphs, matching
-  `^[a-z0-9][a-z0-9-]{1,47}$`. The folder name starts equal to the id but may change
-  on a move or rename; the id never does.
-- Decisions, questions, research notes: `d-` / `q-` / `r-` + `yyyymmdd` (server date) + `-` +
-  4 chars of Crockford base32 (random). Filename: `<id>-<slug>.md`.
+  `^[a-z0-9][a-z0-9-]{1,47}$`, with no trailing or doubled hyphen. It must not have the
+  shape of a record id, so the two can't be confused. The folder name starts equal to
+  the id but may change on a move or rename; the id never does.
+- Decisions, questions, research notes: `d-` / `q-` / `r-` + `yyyymmdd` (UTC) + `-` + 4 chars
+  of Crockford base32 (random; no i, l, o or u). A clash with an id already in the
+  checkout is retried. A clash across worktrees is very unlikely, and `validate` reports
+  it as a duplicate id when the branches merge. Filename: `<id>-<slug>.md`, with the slug
+  taken from the title (≤ 40 chars).
+- Implemented in `scripts/lib/ids.js` (T0.2).
 - Within one patch, new records can be referenced before they exist with `$name`
   placeholders (§5.2).
 
@@ -149,12 +154,22 @@ Edge kinds. System: `uses`, `reads-writes`, `emits`, `deploys-to`. Work: `depend
 (hard), `informs` (soft). Edges on a parent apply to all its descendants: if `backend`
 depends on `design`, every leaf under `backend` waits until `design` has rolled up to done.
 
-**Canonical serialization.** The `yaml` library writes the keys in the order above, with
-lists of scalars and the `{to, kind}` edge maps in flow style on one line, `null` and
-empty lists omitted, and an LF line ending. `patch` always writes canonical form, so
-reading a file and writing it back unchanged is byte-identical; a test covers this.
-Unknown keys starting with `x-` are kept, unchanged and last. Any other unknown key is a
-validation error.
+**Canonical serialization** (`scripts/lib/yaml-io.js`; schemas in `scripts/lib/schema.js`):
+- **Keys:** in schema order. Keys the schema doesn't know follow, unchanged and in their
+  original order. Keys starting with `x-` are allowed; any other unknown key is a
+  validation error.
+- **Empty values:** `null`, empty strings, empty lists and empty maps are omitted; `false`
+  is kept.
+- **Collections:** those marked `style: 'flow'` are written on one line without padding,
+  e.g. `tags: [security, user-data]` and `- {to: auth-design, kind: depends-on}`.
+  Everything else is block style.
+- **Text:** lines are never wrapped, and multi-line strings become `|-` blocks.
+- **Body and line endings:** LF only. The body follows the closing `---` after one blank
+  line, and the file ends with one newline.
+- **Comments:** comments in frontmatter are not kept.
+- **Round trip:** reading a canonical file and writing it back is byte-identical. The
+  fixtures in `test/fixtures/canonical/` (one per record type) are the reference for the
+  format.
 
 **Body.** Markdown, ≤ 4,000 chars (about one page). Replaced as a whole through `patch`
 (`body`). There are no partial body edits in v1.
@@ -186,6 +201,8 @@ superseded_by: null
 id: q-20261217-x2pd
 node: backend-auth | null           # null = whole project
 status: open | answered | withdrawn
+created: 2026-12-17T09:58:00Z       # server
+source: concern:unit-tests          # optional: concern suggestions, chat, …
 round: 3                            # which grilling round asked it
 importance: skim | check | decide-carefully | your-call
 blocking: true

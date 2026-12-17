@@ -1,0 +1,7 @@
+id: expand-node
+when: user asks to break down a node, or the agent proposes it
+steps:
+  - {id: context, do: builtin/render-context}
+  - {id: research, do: builtin/research, applies_if: {open_research: true}}
+  - {id: propose, do: builtin/propose-children}
+  - {id: concerns, do: builtin/concern-check, moment: expand}
