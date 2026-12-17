@@ -9,11 +9,9 @@
  *
  * Exit codes: 0 ok · 1 usage error or failure · 2 not implemented yet.
  */
-import { readFileSync, realpathSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-
-const SKILL_DIR = join(dirname(fileURLToPath(import.meta.url)), '..');
+import { skillVersion } from './lib/version.js';
 
 /**
  * @typedef {object} Command
@@ -27,9 +25,18 @@ const SKILL_DIR = join(dirname(fileURLToPath(import.meta.url)), '..');
 /** @type {readonly Command[]} */
 export const COMMANDS = Object.freeze([
   { name: 'init', args: '', summary: 'create .vision-ide/ in this repo', task: 'T0.10' },
-  { name: 'serve', args: '', summary: 'start the server in the background (or reuse it); print the URL', task: 'T0.6' },
-  { name: 'stop', args: '', summary: 'stop the server', task: 'T0.6' },
-  { name: 'status', args: '', summary: 'show server and agent status', task: 'T0.6' },
+  {
+    name: 'serve', args: '[--no-open] [--dir path]', summary: 'start the server in the background (or reuse it); print the URL', task: 'T0.6',
+    run: async (argv) => (await import('./commands/serve.js')).run(argv),
+  },
+  {
+    name: 'stop', args: '[--dir path]', summary: 'stop the server', task: 'T0.6',
+    run: async (argv) => (await import('./commands/stop.js')).run(argv),
+  },
+  {
+    name: 'status', args: '[--json] [--dir path]', summary: 'show server and agent status', task: 'T0.6',
+    run: async (argv) => (await import('./commands/status.js')).run(argv),
+  },
   { name: 'listen', args: '', summary: 'Monitor command: one line per batch of user sends', task: 'T0.7' },
   { name: 'pending', args: '[--json]', summary: 'print user events not yet acknowledged', task: 'T0.7' },
   { name: 'ack', args: '<seq>', summary: 'acknowledge events up to <seq>', task: 'T0.7' },
@@ -60,8 +67,7 @@ export const COMMANDS = Object.freeze([
 
 /** @returns {string} the skill version from its package.json */
 export function version() {
-  const pkg = JSON.parse(readFileSync(join(SKILL_DIR, 'package.json'), 'utf8'));
-  return String(pkg.version);
+  return skillVersion();
 }
 
 /** @returns {string} */

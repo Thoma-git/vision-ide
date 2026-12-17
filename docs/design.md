@@ -55,7 +55,7 @@ vision-ide/                      # this repo
       commands/                  # one file per subcommand: options, output, exit code
       lib/                       # ids, schema, yaml-io, index, tree, refs, project, validate,
                                  # lock, patch, lint, archive, concerns/, detectors/, events,
-                                 # server/, context
+                                 # server/ (app, events, runtime, watch), version, context
     assets/
       ui/                        # index.html, app.js, views/, templates/, style.css
       shared/                    # ES modules used by BOTH server and page:
@@ -271,7 +271,9 @@ The logic for roll-up, frontier, critical path, edge lifting and chains lives in
 
 | File | Writer | Content |
 |---|---|---|
-| `server.json` | server | pid, port, token hash, started, skill version |
+| `server.json` | server | pid, port, token, URL, started, skill version. Mode 0600: it holds the token itself, so a second `serve` can print the same URL. The token keeps other web pages out; programs running as the user can read the repo anyway |
+| `server.log` | server | the background server's output, from its last start |
+| `serve.lock` | serve | makes two `serve` commands started at once share one server |
 | `events.jsonl` | server | every UI event (§6) |
 | `agent.json` | server | `handled` seq, listener connected, status, last heartbeat |
 | `chat.jsonl` | server | user messages and `say` posts |
@@ -584,7 +586,7 @@ no `ack` has come yet), **needs you in the terminal** (a Notification hook fired
 | Command | Phase | Purpose |
 |---|---|---|
 | `init` | 0/1 | create `.vision-ide/`, `.gitignore`/`.gitattributes` lines, README pointer; offer the CLAUDE.md line (G16) |
-| `serve`, `stop`, `status` | 0 | detached server lifecycle (G18) |
+| `serve [--no-open]`, `stop`, `status [--json]` | 0 | detached server lifecycle (G18). `serve` reuses a live server of the same skill version, replaces one of another version, and opens the browser only when it starts a new one |
 | `listen`, `pending`, `ack`, `say`, `wait`, `notify` | 0 | agent loop (§6) |
 | `patch`, `validate` | 0 | the write path (§5) |
 | `lint`, `archive` | 0 | staleness report; move a done leaf's ephemeral material to `archive/` |
@@ -726,16 +728,27 @@ the `code:` globs, then applies the delta through `patch` after the user has rev
 
 **Server:**
 - binds to `127.0.0.1` on a random port (port 0);
-- generates a fresh token per `serve`;
+- generates a fresh token per server start;
 - the page opens `/?t=<token>`, the server sets an `HttpOnly; SameSite=Strict` cookie and
   redirects to `/` (EventSource can't send custom headers, but it does send cookies);
-- every `/api` request needs the cookie;
+  - the cookie is named `vi_<port>`, because cookies don't separate ports and two repos
+    may each run a server;
+  - CLI clients send `Authorization: Bearer <token>` instead;
+- every request except the token link needs the cookie or the bearer token (401);
 - a Host header other than `127.0.0.1:<port>` or `localhost:<port>` gets 403 (blocks DNS
-  rebinding), and a POST from a foreign Origin gets 403;
-- POST bodies are capped at 1 MB.
+  rebinding);
+- other sites and origins are refused (403):
+  - `Sec-Fetch-Site` must be `same-origin` or `none`. Pages on another localhost port
+    count as "same-site", so SameSite cookies alone would not stop them;
+  - a POST with a foreign `Origin` is refused;
+- no CORS headers are sent, so other pages can't read responses;
+- POST bodies must be JSON (else 415) and at most 1 MB (else 413);
+- clients confirm a server through `GET /api/health` (which returns its pid) before
+  trusting `server.json`, so `stop` never signals a reused pid that belongs to another
+  program.
 
 **Content security policy:**
-- Main page: `default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-src 'self'`.
+- Main page (sent on every response): `default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`, plus `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and `Cache-Control: no-store`.
 - Visuals: served from `/visual/<id>` with `Content-Security-Policy: sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:`, in sandboxed iframes with no network access.
 
 **Permissions (G19):** `allowed-tools` lists only the CLI; the `Notification` hook only
@@ -786,7 +799,7 @@ It is stored and shown, never followed as instructions.
 | V2 | Do `Notification` hooks in skill frontmatter fire (`permission_prompt`, `idle_prompt`), including in the VS Code extension, and which variable gives the skill's directory in a hook command? | G19 banner |
 | V3 | How does a Monitor behave across `/clear`, compaction and long idle periods? Does it need re-arming? | §6.4 recovery |
 | V4 | Where does Agent-tool worktree isolation put the worktree and branch, and how is it cleaned up? Can the subagent run the CLI there? | Phase 4 execution |
-| V5 | Is `fs.watch` with `recursive: true` reliable on Linux and macOS with Node 22 for ~1,000 files? | state push |
+| V5 | Is `fs.watch` with `recursive: true` reliable on Linux and macOS with Node 22 for ~1,000 files? **Linux: works** (T0.6: a node edit reaches the page in about 150 ms, which is the debounce). macOS and large trees are still to check. Where recursive watching is unavailable, the server polls every 500 ms (tested). | state push |
 | V6 | elkjs on ~300 nodes across 3–4 levels with `INCLUDE_CHILDREN`: layout time and stability | the spike that runs alongside Phase 2 |
 
 ## 15. Deferred, with the reason

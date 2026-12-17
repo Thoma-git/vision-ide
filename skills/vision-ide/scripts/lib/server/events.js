@@ -1,0 +1,123 @@
+// @ts-check
+/**
+ * The event log: runtime/events.jsonl (design §6.1–6.2).
+ *
+ * The page posts events; the server checks their shape, stamps `seq` (consecutive, also
+ * across restarts), `ts` and `wake`, and appends one JSON line per event. Chat messages
+ * also go to runtime/chat.jsonl, which the page shows as the conversation. What the
+ * server does *first* for some types (mark a question answered, apply a mechanical edit)
+ * comes with T0.8.
+ */
+import { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, readSync } from 'node:fs';
+import { join } from 'node:path';
+import { RUNTIME_DIR } from '../lock.js';
+
+export const EVENTS_FILE = `${RUNTIME_DIR}/events.jsonl`;
+export const CHAT_FILE = `${RUNTIME_DIR}/chat.jsonl`;
+
+/** Event type → whether it wakes the agent (design §6.2). */
+export const EVENT_TYPES = Object.freeze({
+  chat: true,
+  answer: true,
+  'expand-node': true,
+  research: true,
+  review: true,
+  execute: true,
+  pause: true,
+  'node-edit-request': true,
+  'visual-feedback': true,
+  'accept-suggestion': false,
+  'decline-suggestion': false,
+  'node-create': false,
+  'node-move': false,
+  'node-rename': false,
+  'node-edit': false,
+  'approve-command': false,
+  thumb: false,
+});
+
+/** @typedef {{ type: string, node?: string, payload?: Record<string, unknown>, batch?: string }} EventInput */
+/** @typedef {EventInput & { seq: number, ts: string, wake: boolean }} StoredEvent */
+
+/** @param {unknown} v @returns {v is Record<string, unknown>} */
+const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/**
+ * Check a POST body: a list of events (or one event).
+ * @param {unknown} body
+ * @returns {{ events: EventInput[] } | { error: string }}
+ */
+export function checkEvents(body) {
+  const list = Array.isArray(body) ? body : [body];
+  if (list.length === 0) return { error: 'no events' };
+  for (const [i, e] of list.entries()) {
+    const where = `event ${i + 1}`;
+    if (!isMap(e)) return { error: `${where} is not an object` };
+    const extra = Object.keys(e).filter((k) => !['type', 'node', 'payload', 'batch'].includes(k));
+    if (extra.length) return { error: `${where}: unknown key ${extra.join(', ')}` };
+    if (typeof e.type !== 'string' || !Object.hasOwn(EVENT_TYPES, e.type)) return { error: `${where}: unknown type ${JSON.stringify(e.type)}` };
+    if (e.node !== undefined && typeof e.node !== 'string') return { error: `${where}: "node" must be a node id` };
+    if (e.batch !== undefined && typeof e.batch !== 'string') return { error: `${where}: "batch" must be a string` };
+    if (e.payload !== undefined && !isMap(e.payload)) return { error: `${where}: "payload" must be an object` };
+    if (e.type === 'chat' && (typeof e.payload?.text !== 'string' || !e.payload.text.trim())) return { error: `${where}: a chat event needs payload.text` };
+  }
+  return { events: /** @type {EventInput[]} */ (list) };
+}
+
+export class EventLog {
+  /** @param {string} visionDir */
+  constructor(visionDir) {
+    mkdirSync(join(visionDir, RUNTIME_DIR), { recursive: true });
+    this.path = join(visionDir, ...EVENTS_FILE.split('/'));
+    this.chatPath = join(visionDir, ...CHAT_FILE.split('/'));
+    this.seq = lastSeq(this.path);
+  }
+
+  /**
+   * Stamp and append events. One process appends, so seq numbers are consecutive.
+   * @param {EventInput[]} events
+   * @param {Date} [now]
+   * @returns {StoredEvent[]}
+   */
+  append(events, now = new Date()) {
+    const ts = now.toISOString();
+    const stored = events.map((e) => ({ seq: ++this.seq, ts, type: e.type, wake: EVENT_TYPES[/** @type {keyof typeof EVENT_TYPES} */ (e.type)], ...(e.batch ? { batch: e.batch } : {}), ...(e.node ? { node: e.node } : {}), ...(e.payload ? { payload: e.payload } : {}) }));
+    appendFileSync(this.path, stored.map((e) => `${JSON.stringify(e)}\n`).join(''));
+    const chat = stored.filter((e) => e.type === 'chat').map((e) => ({ seq: e.seq, ts: e.ts, from: 'user', ...(e.node ? { node: e.node } : {}), text: e.payload?.text }));
+    if (chat.length) appendFileSync(this.chatPath, chat.map((c) => `${JSON.stringify(c)}\n`).join(''));
+    return stored;
+  }
+}
+
+/**
+ * The seq of the last event in the file (0 when there is none). Reads only the tail.
+ * @param {string} path
+ * @returns {number}
+ */
+function lastSeq(path) {
+  /** @type {number} */
+  let fd;
+  try {
+    fd = openSync(path, 'r');
+  } catch {
+    return 0;
+  }
+  try {
+    const size = fstatSync(fd).size;
+    const length = Math.min(size, 64 * 1024);
+    const buf = Buffer.alloc(length);
+    readSync(fd, buf, 0, length, size - length);
+    const lines = buf.toString('utf8').split('\n').filter((l) => l.trim());
+    for (let i = lines.length - 1; i >= 0; i--) {
+      try {
+        const seq = JSON.parse(lines[i]).seq;
+        if (Number.isInteger(seq)) return seq;
+      } catch {
+        // a cut-off first line, or a broken one: look further up
+      }
+    }
+    return 0;
+  } finally {
+    closeSync(fd);
+  }
+}

@@ -6,6 +6,9 @@
  * token. A waiting writer polls until the file is gone. A lock is stale, and taken over,
  * when its process is dead or it is older than `staleMs` (patches take milliseconds, so
  * an old lock means a crashed or hung writer). The CLI and the server share this lock.
+ *
+ * `withLock` is the same mechanism for other files, e.g. runtime/serve.lock, which makes
+ * two `serve` commands started at once share one server.
  */
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -13,6 +16,7 @@ import { join } from 'node:path';
 
 export const RUNTIME_DIR = 'runtime';
 export const LOCK_FILE = `${RUNTIME_DIR}/write.lock`;
+export const SERVE_LOCK_FILE = `${RUNTIME_DIR}/serve.lock`;
 
 export class LockTimeoutError extends Error {}
 
@@ -31,9 +35,22 @@ export class LockTimeoutError extends Error {}
  * @param {LockOptions} [options]
  * @returns {Promise<T>}
  */
-export async function withWriteLock(visionDir, fn, { timeoutMs = 10_000, staleMs = 60_000, pollMs = 20 } = {}) {
+export function withWriteLock(visionDir, fn, options = {}) {
+  return withLock(visionDir, LOCK_FILE, fn, options);
+}
+
+/**
+ * Run `fn` while holding a lock file inside a .vision-ide/ folder.
+ * @template T
+ * @param {string} visionDir
+ * @param {string} lockFile  relative to .vision-ide/, e.g. `runtime/serve.lock`
+ * @param {() => T | Promise<T>} fn
+ * @param {LockOptions} [options]
+ * @returns {Promise<T>}
+ */
+export async function withLock(visionDir, lockFile, fn, { timeoutMs = 10_000, staleMs = 60_000, pollMs = 20 } = {}) {
   mkdirSync(join(visionDir, RUNTIME_DIR), { recursive: true });
-  const path = join(visionDir, ...LOCK_FILE.split('/'));
+  const path = join(visionDir, ...lockFile.split('/'));
   const token = randomUUID();
   const content = `${JSON.stringify({ pid: process.pid, at: new Date().toISOString(), token })}\n`;
   const deadline = Date.now() + timeoutMs;
@@ -53,7 +70,7 @@ export async function withWriteLock(visionDir, fn, { timeoutMs = 10_000, staleMs
     }
     if (Date.now() >= deadline) {
       const who = holder?.pid ? `process ${holder.pid}` : 'another process';
-      throw new LockTimeoutError(`${who} has held ${LOCK_FILE} for more than ${Math.round(timeoutMs / 1000)} s; try again, or remove the file if that process is gone`);
+      throw new LockTimeoutError(`${who} has held ${lockFile} for more than ${Math.round(timeoutMs / 1000)} s; try again, or remove the file if that process is gone`);
     }
     await new Promise((resolve) => setTimeout(resolve, pollMs));
   }
