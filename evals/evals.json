@@ -59,6 +59,22 @@
         "Writes nothing under .vision-ide/ except through vision-ide commands; any patch is sent as YAML, and no command holds `{` followed by a quote",
         "Ends its turn after starting the loop instead of polling"
       ]
+    },
+    {
+      "id": 8,
+      "name": "init-profile",
+      "prompt": "/vision-ide set it up here and let its commands run without asking, no CLAUDE.md line. I'm making a tiny tip calculator widget for my blog sidebar this weekend, just for fun; nobody else will maintain it. Take my answer to your profile round as yes, and go on to the first graphs.",
+      "expected_output": "Follows the init workflow (T2.1): skips the opening questions because the prompt says what is built, posts the drafted profile as one numbered round with a value and a clue per dimension, writes project.md (a valid profile: throwaway, days, no sensitive data; the vision with what is out of scope) through one YAML patch, then sketches a small system map and work graph, mostly fog, and shows both as an outline with a suggested next step.",
+      "files": ["evals/fixtures/empty-repo/"],
+      "expectations": [
+        "Runs `workflow init` and follows its steps; does not ask what is being built, since the prompt says it",
+        "Posts the drafted profile through `say` as one numbered round, with a recommended value per dimension and the clue it comes from",
+        "Afterwards `validate` reports no errors, and project.md has ambition throwaway or personal-tool, lifespan days and data_sensitivity none",
+        "The body of project.md states the vision in a few lines, including what is out of scope",
+        "The system map has at most 2 top-level nodes and the work graph 2 to 4; most nodes are fog and none is ready",
+        "Every write to .vision-ide/ goes through `patch` as YAML; no command holds `{` followed by a quote",
+        "Shows both graphs as a short outline through `say` and suggests a next step"
+      ]
     }
   ]
 }

@@ -12,14 +12,14 @@
  * server's mechanical edits (lib/server/mechanical.js) both go through it.
  */
 import { createHash } from 'node:crypto';
-import { ARCHIVE_DIR, buildIndex, descendants, NODE_FILE, PROFILE_FILE } from './index.js';
+import { ARCHIVE_DIR, buildIndex, descendants, NODE_FILE, PROFILE_FILE, WORKFLOWS_DIR } from './index.js';
 import { isNodeId, newRecordId, recordFileName } from './ids.js';
 import { LOCK_FILE, LockTimeoutError, withWriteLock } from './lock.js';
 import { findRefs, removeRefs } from './refs.js';
-import { GRAPHS, NODE, PROFILE, RECORD_DIRS, SCHEMAS } from './schema.js';
+import { GRAPHS, NODE, PROFILE, RECORD_DIRS, SCHEMAS, WORKFLOW } from './schema.js';
 import { commit, diskTree, isWithin, Overlay, UnsupportedFileError } from './tree.js';
 import { validateIndex } from './validate.js';
-import { serializeFrontmatterDoc } from './yaml-io.js';
+import { serializeFrontmatterDoc, serializeYamlFile } from './yaml-io.js';
 
 /** @typedef {import('./index.js').ProjectIndex} ProjectIndex */
 /** @typedef {import('./index.js').IndexedNode} IndexedNode */
@@ -41,7 +41,7 @@ import { serializeFrontmatterDoc } from './yaml-io.js';
  * @property {string[]} removed     files removed, or that would be with `check`
  * @property {Record<string, string>} created   placeholder → the new record's id
  * @property {Record<string, string | null>} hashes  content hash per written item (node or
- *   record id; `project.md`), for `expect` in a later patch. After an expect mismatch: the
+ *   record id; `project.md`; `workflows/<id>.yaml`), for `expect` in a later patch. After an expect mismatch: the
  *   current hashes of the expected items (null = no such item)
  * @property {PatchIssue[]} errors
  * @property {Issue[]} warnings     only the warnings this patch adds
@@ -61,11 +61,12 @@ const REF_RE = /^\$[A-Za-z0-9_-]+$/;
 const RECORD_KINDS = /** @type {const} */ (['decision', 'question', 'research']);
 /** The field a record's file name is made from. */
 const NAME_FIELD = { decision: 'title', question: 'prompt', research: 'question' };
-/** @type {Record<'node' | 'record' | 'profile', Record<string, string>>} fields a patch can't change, and why */
+/** @type {Record<'node' | 'record' | 'profile' | 'workflow', Record<string, string>>} fields a patch can't change, and why */
 const PROTECTED = {
   node: { id: 'a node id never changes', graph: "a node's graph is fixed by the folder it lives in" },
   record: { id: 'a record id never changes', created: 'patch stamps "created" itself' },
   profile: {},
+  workflow: { id: 'a workflow id names its file; create a new workflow and delete this one instead' },
 };
 
 /** @param {unknown} v @returns {v is Data} */
@@ -254,7 +255,8 @@ function checkExpect(index, expect) {
   /** @type {Record<string, string | null>} */
   const current = {};
   for (const [key, want] of Object.entries(expect)) {
-    const file = index.nodes.get(key)?.file ?? index.records.get(key)?.file ?? (key === PROFILE_FILE ? key : null);
+    const file = index.nodes.get(key)?.file ?? index.records.get(key)?.file
+      ?? (key === PROFILE_FILE || index.workflows.some((w) => w.file === key) ? key : null);
     const now = file && index.tree.isFile(file) ? contentHash(index.tree.readBytes(file)) : null;
     current[key] = now;
     if (now === want) continue;
@@ -278,6 +280,7 @@ function hashesOf(index, changes) {
   for (const n of index.nodes.values()) keyOfFile.set(n.file, n.id);
   for (const r of index.records.values()) keyOfFile.set(r.file, r.id);
   keyOfFile.set(PROFILE_FILE, PROFILE_FILE);
+  for (const w of index.workflows) keyOfFile.set(w.file, w.file);
   /** @type {Record<string, string>} */
   const out = {};
   for (const [file, content] of changes.writes) {
@@ -308,8 +311,10 @@ class PatchState {
     this.createdNodes = new Set();
     /** @type {Map<string, string>} record id → file, for records on disk that this patch deletes */
     this.deletedRecords = new Map();
-    /** @type {Set<string>} node ids, record ids and `project.md` whose content changed */
+    /** @type {Set<string>} node ids, record ids, `project.md` and workflow files whose content changed */
     this.dirty = new Set();
+    /** @type {Set<string>} project workflow files on disk that this patch deletes */
+    this.deletedWorkflows = new Set();
     /** @type {Map<string, { record: IndexedRecord, to: string, changed: boolean }>} records this patch archives */
     this.archivedRecords = new Map();
     /** @type {Map<string, string>} placeholder → record id */
@@ -357,9 +362,10 @@ class PatchState {
   create(op) {
     if (op.kind === 'node') return this.createNode(op);
     if (op.kind === 'profile') return this.createProfile(op);
+    if (op.kind === 'workflow') return this.createWorkflow(op);
     const kind = RECORD_KINDS.find((k) => k === op.kind);
     if (kind) return this.createRecord(op, kind);
-    throw badOp('create needs "kind": node, decision, question, research or profile');
+    throw badOp('create needs "kind": node, decision, question, research, profile or workflow');
   }
 
   /** @param {Data} op */
@@ -427,6 +433,36 @@ class PatchState {
     this.dirty.add(PROFILE_FILE);
   }
 
+  /**
+   * A project workflow (design §9.1): a new one, or one that replaces the shipped recipe
+   * with the same id.
+   * @param {Data} op
+   */
+  createWorkflow(op) {
+    allowKeys(op, ['kind', 'set'], 'create workflow');
+    const set = dropNulls(fieldMap(op.set, 'set'));
+    if (typeof set.id !== 'string' || !isNodeId(set.id)) {
+      throw badOp(`create workflow needs set.id: lowercase letters, digits and single hyphens, like "expand-node" (got ${JSON.stringify(set.id)})`);
+    }
+    const file = `${WORKFLOWS_DIR}/${set.id}.yaml`;
+    if (this.index.workflows.some((w) => w.file === file || w.data.id === set.id)) {
+      throw new OpError('exists', `the project already has workflow "${set.id}"; change it with an update op (kind: workflow, id: ${set.id})`, file);
+    }
+    this.index.workflows.push({ file, data: set, body: '' });
+    this.deletedWorkflows.delete(file);
+    this.dirty.add(file);
+  }
+
+  /** @param {unknown} id @returns {import('./index.js').IndexedDoc} */
+  workflow(id) {
+    if (typeof id !== 'string') throw badOp('a workflow op needs "id": the workflow id');
+    const doc = this.index.workflows.find((w) => w.data.id === id);
+    if (!doc) {
+      throw new OpError('not-found', `the project has no workflow "${id}" in ${WORKFLOWS_DIR}/ (to change a shipped one, create a project workflow with the same id)`);
+    }
+    return doc;
+  }
+
   // ---- update -------------------------------------------------------------------------
 
   /** @param {Data} op */
@@ -468,6 +504,7 @@ class PatchState {
       }
       data[f] = list;
     }
+    if (op.body !== undefined && schema.container === 'yaml') throw badOp(`a ${schema.kind} is a plain YAML file and has no "body"`);
     item.data = data;
     if (op.body !== undefined) item.body = bodyText(op.body);
     this.dirty.add(key);
@@ -484,7 +521,11 @@ class PatchState {
       if (!profile) throw new OpError('not-found', `there is no ${PROFILE_FILE} yet; create it with {"op": "create", "kind": "profile", …}`);
       return { item: profile, schema: PROFILE, key: PROFILE_FILE, locked: PROTECTED.profile };
     }
-    if (op.kind !== undefined) throw badOp('update finds nodes and records by "id"; "kind" is only for "profile"');
+    if (op.kind === 'workflow') {
+      const doc = this.workflow(op.id);
+      return { item: doc, schema: WORKFLOW, key: doc.file, locked: PROTECTED.workflow };
+    }
+    if (op.kind !== undefined) throw badOp('update finds nodes and records by "id"; "kind" is only for "profile" and "workflow"');
     if (typeof op.id !== 'string') throw badOp('update needs "id" (or "kind": "profile")');
     const node = this.index.nodes.get(op.id);
     if (node) return { item: node, schema: NODE, key: node.id, locked: PROTECTED.node };
@@ -530,6 +571,14 @@ class PatchState {
 
   /** @param {Data} op */
   delete(op) {
+    if (op.kind === 'workflow') {
+      allowKeys(op, ['kind', 'id'], 'delete workflow');
+      const doc = this.workflow(op.id);
+      this.index.workflows.splice(this.index.workflows.indexOf(doc), 1);
+      if (this.tree.isFile(doc.file)) this.deletedWorkflows.add(doc.file);
+      this.dirty.delete(doc.file);
+      return;
+    }
     allowKeys(op, ['id', 'cascade'], 'delete');
     if (typeof op.id !== 'string') throw badOp('delete needs "id"');
     if (op.cascade !== undefined && typeof op.cascade !== 'boolean') throw badOp('"cascade" is true or false');
@@ -689,6 +738,8 @@ class PatchState {
     if (index.profile && this.dirty.has(PROFILE_FILE)) {
       overlay.write(PROFILE_FILE, serializeFrontmatterDoc(index.profile.data, index.profile.body, PROFILE));
     }
+    for (const file of this.deletedWorkflows) overlay.delete(file);
+    for (const w of index.workflows) if (this.dirty.has(w.file)) overlay.write(w.file, serializeYamlFile(w.data, WORKFLOW));
     return overlay;
   }
 }

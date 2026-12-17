@@ -84,8 +84,14 @@ export const COMMANDS = Object.freeze([
     name: 'archive', args: '<node-id> [--check] [--json] [--dir path]', summary: "move a done leaf's finished records to archive/", task: 'T0.5',
     run: async (argv) => (await import('./commands/archive.js')).run(argv),
   },
-  { name: 'workflow', args: '[id]', summary: 'list the workflows, or print one recipe', task: 'T2.1' },
-  { name: 'answer', args: '<question-id> <choice>', summary: 'record an answer from the chat: an option key, accept or decline', task: 'T2.1' },
+  {
+    name: 'workflow', args: '[id] [--dir path]', summary: 'list the workflows, or print one with what to do at each step', task: 'T2.1',
+    run: async (argv) => (await import('./commands/workflow.js')).run(argv),
+  },
+  {
+    name: 'answer', args: '[<question-id> <choice> [note]] [--dir path]', summary: 'record answers from the chat (one, or a YAML list on stdin)', task: 'T2.1',
+    run: async (argv) => (await import('./commands/answer.js')).run(argv),
+  },
   { name: 'research', args: '[words] [--json]', summary: 'find research notes, marked fresh or stale', task: 'T2.7' },
   { name: 'concerns', args: '[--moment m] [--node id] [--json]', summary: 'ranked, unhandled concerns with evidence', task: 'T2.5' },
   { name: 'detect', args: '<concern-id> [--json]', summary: "run one concern's detectors", task: 'T2.4' },

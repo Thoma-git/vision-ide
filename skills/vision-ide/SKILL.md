@@ -31,8 +31,12 @@ Claude Code can't check a command that contains `{` followed by a quote, and ask
 every such command, whatever the rules say. So write patches in YAML (the data model
 shows how), and keep `{"` out of `say` text too.
 
-Phase 0: the page has the chat, your status and a text outline of both graphs. Question
+For now the page has the chat, your status and a text outline of both graphs. Question
 cards, concerns and the graph views come later; until then, ask in the chat.
+
+**Workflows** are recipes for the bigger jobs: steps, and what to do at each. `vi workflow`
+lists them with when each applies; `vi workflow <id>` prints one in full. When one
+applies, run it and follow it rather than improvising: the project may have adapted it.
 
 ## Start or resume
 
@@ -62,9 +66,9 @@ cards, concerns and the graph views come later; until then, ask in the chat.
 4. `vi pending`, and handle what it lists as in the loop below. If this conversation
    doesn't show the earlier chat (a new session, /clear, compaction), `vi chat` prints
    the latest messages; don't read `runtime/` files yourself.
-5. If `init` just ran, greet the user in the page with `vi say` and ask, in one short
-   numbered round, what they are building, for whom, and how long it should live. Record
-   the answers as the profile (`create` with `kind: profile`, see the data model).
+5. If `init` just ran, or `status` says there is no profile yet, run `vi workflow init`
+   and follow it: it greets the user on the page and sets up the profile, the vision and
+   the first graphs.
 
 Then tell the user here that you are listening on the page, and end your turn.
 
@@ -105,14 +109,15 @@ terminal" on the page (after about six seconds, while the user is away from the 
 - **Never edit `.vision-ide/` files directly; use `vi patch`.** Patch validates the
   whole change (ids, an acyclic work graph, text budgets) and writes nothing if any of
   it is wrong. Hand edits skip those checks and can break the page.
-- **Grill in rounds.** When information is missing, ask the whole current set of
-  questions at once, numbered, in one `say`. Give each a recommended answer worded so
-  "yes" accepts it. Facts are your job (read the code, research); decisions are the
-  user's.
-- **Record decisions.** When the user decides something in the chat, create a decision
-  (`source: chat`) and link it from its node. Answers given on the page already have one:
-  `pending` shows its id after `⇒`. Don't propose again what the user declined unless
-  they reopen it.
+- **Grill in rounds** (`vi workflow grill`). When information is missing, ask the whole
+  current set of questions at once, numbered, in one `say`, each with a recommended
+  answer worded so "yes" accepts it. Facts are your job (read the code, research);
+  decisions are the user's.
+- **Record decisions.** Answers to stored questions go in with `vi answer`, one call per
+  round, whether the user answered in the chat or here. Answers given on the page are
+  recorded already: `pending` shows the decision after `⇒`. For a decision made in
+  passing, create one (`source: chat`) and link it from its node. Don't propose again
+  what the user declined unless they reopen it.
 - **Stay small.** You coordinate: hand research and long tasks to subagents and keep
   only their short results. Start new ideas as `fog` nodes (a title only). Keep
   summaries to two sentences and a node body to about a page.
@@ -130,6 +135,8 @@ terminal" on the page (after about six seconds, while the user is away from the 
 | `vi say [--node id] [--status working\|waiting] [text]` | talk to the user on the page (text or stdin) |
 | `vi chat [--last n]` | the latest chat messages, to catch up |
 | `vi patch [--check]` | the only way to change `.vision-ide/` (YAML on stdin) |
+| `vi workflow [id]` | list the workflows, or print one with what to do at each step |
+| `vi answer [<question-id> <choice> [note]]` | record the user's answers (a round: a YAML list on stdin) |
 | `vi validate` / `vi lint` | check the model; list stale research, questions and decisions |
 | `vi archive <node-id>` | move a done leaf's finished records to `archive/` |
 

@@ -5,12 +5,12 @@
 // data-model reference names every schema field and its example patch applies.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { applyPatch } from '../skills/vision-ide/scripts/lib/patch.js';
 import { DECISION, NODE, PROFILE, QUESTION, RESEARCH } from '../skills/vision-ide/scripts/lib/schema.js';
-import { parseFrontmatterDoc, parseYamlMap } from '../skills/vision-ide/scripts/lib/yaml-io.js';
+import { parseFrontmatterDoc, parseYamlMap, parseYamlValue } from '../skills/vision-ide/scripts/lib/yaml-io.js';
 import { COMMANDS } from '../skills/vision-ide/scripts/vision-ide.mjs';
 import { makeVisionDir } from './helpers.js';
 
@@ -18,6 +18,9 @@ const SKILL_DIR = fileURLToPath(new URL('../skills/vision-ide/', import.meta.url
 const skillText = readFileSync(join(SKILL_DIR, 'SKILL.md'), 'utf8');
 const skill = parseFrontmatterDoc(skillText, 'SKILL.md');
 const dataModel = readFileSync(join(SKILL_DIR, 'references', 'data-model.md'), 'utf8');
+/** Every reference, by file name: the ones SKILL.md names and the workflows' own. */
+const references = Object.fromEntries(readdirSync(join(SKILL_DIR, 'references')).filter((f) => f.endsWith('.md')).sort()
+  .map((f) => [f, readFileSync(join(SKILL_DIR, 'references', f), 'utf8')]));
 const CLI_FORM = 'node "${CLAUDE_SKILL_DIR}/scripts/vision-ide.mjs"';
 
 test('frontmatter: name, description, the one pre-approved command, no hooks', () => {
@@ -32,8 +35,8 @@ test('frontmatter: name, description, the one pre-approved command, no hooks', (
   assert.equal(d.hooks, undefined);
 });
 
-test("no example in SKILL.md or the data model holds `{` and a quote: Claude Code can't check such a command and always asks", () => {
-  for (const [file, text] of [['SKILL.md', skillText], ['data-model.md', dataModel]]) {
+test("no example in SKILL.md or a reference holds `{` and a quote: Claude Code can't check such a command and always asks", () => {
+  for (const [file, text] of [['SKILL.md', skillText], ...Object.entries(references)]) {
     for (const block of text.matchAll(/^```[^\n]*\n([\s\S]*?)^```/gm)) {
       assert.doesNotMatch(block[1], /\{\s*["']/, `${file}: ${block[1].slice(0, 60)}`);
     }
@@ -52,11 +55,8 @@ test('budgets: SKILL.md ≤ 250 lines, each reference ≤ 300 lines, and every r
   assert.ok(skillText.split('\n').length <= 250, `SKILL.md has ${skillText.split('\n').length} lines`);
   const refs = [...skillText.matchAll(/references\/([a-z-]+\.md)/g)].map((m) => m[1]);
   assert.ok(refs.length > 0);
-  for (const ref of refs) {
-    const path = join(SKILL_DIR, 'references', ref);
-    assert.ok(existsSync(path), `${ref} exists`);
-    assert.ok(readFileSync(path, 'utf8').split('\n').length <= 300, `${ref} ≤ 300 lines`);
-  }
+  for (const ref of refs) assert.ok(existsSync(join(SKILL_DIR, 'references', ref)), `${ref} exists`);
+  for (const [ref, text] of Object.entries(references)) assert.ok(text.split('\n').length <= 300, `${ref} ≤ 300 lines`);
 });
 
 test('the data-model reference names every field and every allowed value of the schemas', () => {
@@ -86,4 +86,20 @@ test("the data-model reference's example patch applies to a new project", async 
   const result = await applyPatch(visionDir, parseYamlMap(example[1]));
   assert.ok(result.ok, JSON.stringify(result.errors));
   assert.equal(result.wrote.length, 3);
+});
+
+test("the workflows' example patches apply after the data model's, and the answer example is a valid round", async (t) => {
+  const visionDir = makeVisionDir(t, { 'README.md': '# x\n' });
+  const examples = ['data-model.md', 'init.md', 'grill.md']
+    .flatMap((f) => [...references[f].matchAll(/vi patch <<'EOF'\n([\s\S]*?)\nEOF/g)].map((m) => [f, m[1]]));
+  assert.equal(examples.length, 3);
+  for (const [file, yaml] of examples) {
+    const result = await applyPatch(visionDir, parseYamlMap(yaml));
+    assert.ok(result.ok, `${file}: ${JSON.stringify(result.errors)}`);
+  }
+  const round = /vi answer <<'EOF'\n([\s\S]*?)\nEOF/.exec(references['grill.md']);
+  assert.ok(round);
+  const answers = /** @type {any[]} */ (parseYamlValue(round[1]));
+  assert.ok(Array.isArray(answers) && answers.length === 3);
+  for (const a of answers) assert.deepEqual(Object.keys(a).filter((k) => !['question', 'choice', 'note'].includes(k)), []);
 });

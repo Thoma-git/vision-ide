@@ -84,19 +84,29 @@ export function splitFrontmatter(text, file) {
 }
 
 /**
- * Parse YAML text that must hold a map (or nothing).
+ * Parse YAML text holding any value (a list, a map, a scalar); null when it is empty.
  * @param {string} yamlText
  * @param {{ file?: string, lineOffset?: number }} [where]
- * @returns {Data}
+ * @returns {unknown}
  */
-export function parseYamlMap(yamlText, { file, lineOffset = 0 } = {}) {
+export function parseYamlValue(yamlText, { file, lineOffset = 0 } = {}) {
   const doc = YAML.parseDocument(yamlText, { version: '1.2', uniqueKeys: true, prettyErrors: true });
   if (doc.errors.length > 0) {
     const err = doc.errors[0];
     const line = err.linePos?.[0]?.line;
     throw new FormatError(`invalid YAML: ${err.message.split('\n')[0].replace(/ at line \d+, column \d+:?$/, '')}`, { file, line: line === undefined ? undefined : line + lineOffset });
   }
-  const value = doc.toJS();
+  return doc.toJS() ?? null;
+}
+
+/**
+ * Parse YAML text that must hold a map (or nothing).
+ * @param {string} yamlText
+ * @param {{ file?: string, lineOffset?: number }} [where]
+ * @returns {Data}
+ */
+export function parseYamlMap(yamlText, { file, lineOffset = 0 } = {}) {
+  const value = parseYamlValue(yamlText, { file, lineOffset });
   if (value === null || value === undefined) return {};
   if (typeof value !== 'object' || Array.isArray(value)) {
     throw new FormatError('the YAML must be a map of keys to values', { file, line: 1 + lineOffset });

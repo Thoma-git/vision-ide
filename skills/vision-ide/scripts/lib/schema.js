@@ -62,6 +62,9 @@ export const LIFESPAN = /** @type {const} */ (['days', 'months', 'years']);
 export const AUDIENCE = /** @type {const} */ (['me', 'team', 'public']);
 export const DATA_SENSITIVITY = /** @type {const} */ (['none', 'personal', 'regulated']);
 
+/** When concerns are checked (design §8.3); workflow steps name one with `moment`. */
+export const MOMENTS = /** @type {const} */ (['init', 'profile-change', 'expand', 'preflight', 'postflight', 'review']);
+
 /** Folders under .vision-ide/ that hold one record per file. */
 export const RECORD_DIRS = Object.freeze({ decision: 'decisions', question: 'questions', research: 'research' });
 
@@ -250,7 +253,7 @@ export const WORKFLOW = Object.freeze({
       flowMap({
         id: str({ required: true }),
         do: str(),
-        moment: str(),
+        moment: oneOf(MOMENTS),
         applies_if: flowMap(),
         skills: flowList(),
         rounds: { type: 'list', style: 'flow', of: WORKFLOW_ROUND },

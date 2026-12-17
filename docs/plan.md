@@ -193,15 +193,16 @@ S2.1 (elkjs spike): no dependencies; any time before T1.2
   - loads the shipped recipes in `workflows/*.yaml`;
   - a project file with the same id in `.vision-ide/workflows/` replaces the shipped
     recipe;
-  - `do: builtin/<name>` must name a `## <name>` section of `references/<workflow>.md`.
-    A test checks this for the shipped recipes, and `validate` checks it for the
-    project's.
+  - `do: builtin/<name>` must name a `## <name>` section of `references/<workflow>.md`,
+    or another workflow. A test checks this for the shipped recipes, and `validate`
+    checks it for the project's.
 - `vi workflow [id]`:
   - with no id, one line per workflow (`id: when`), marked `(project)` when overridden;
   - with an id, the effective steps, compactly, and the reference file to read.
 - `patch` gains `kind: workflow` (create, update and delete a project override), so
   overrides take the validated path too.
-- `vi answer <question-id> <option | accept | decline>`, with an optional note on stdin:
+- `vi answer <question-id> <option | accept | decline | ->`, with an optional note (or a
+  whole round as a YAML list on stdin):
   - records an answer the user gave in the chat or the terminal, through the same code
     as the page's `answer`, `accept-suggestion` and `decline-suggestion`
     (`lib/server/mechanical.js`);
@@ -228,7 +229,7 @@ S2.1 (elkjs spike): no dependencies; any time before T1.2
     `validate` rule for project ones;
   - `vi answer` writes the same records as the page's events for the same input (apart
     from ids and timestamps), for an answer, an accept and a decline;
-  - eval `init-profile` (new, run with the owner's approval): in the empty-repo fixture,
+  - eval `init-profile` (new; the owner moved its run to T2.9): in the empty-repo fixture,
     one round leaves a `project.md` whose profile passes `validate`, plus a system map
     and a work graph of `fog` nodes, all written as YAML patches.
 
@@ -462,7 +463,7 @@ S2.1 (elkjs spike): no dependencies; any time before T1.2
   - an `auth` node to expand.
 - Evals:
   - evals 1, 2, 4, 5 and 6 get assertions taken from their expected outputs, and run
-    with the owner's approval;
+    with the owner's approval, together with `init-profile` (from T2.1);
   - the tokens a concern check costs are recorded as the first baseline (design §12);
   - eval 3 (the ready frontier and the critical path) moves to Phase 1 (T1.1).
 - SKILL.md stays at 250 lines or fewer, and each reference at 300 or fewer (test).

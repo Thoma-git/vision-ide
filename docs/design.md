@@ -683,12 +683,12 @@ and passes the checks in §11.
 |---|---|---|
 | `init [--settings] [--claude-md]` | 0 | create `.vision-ide/` (with its README) at the repository root and add one line each to `.gitignore` (`.vision-ide/runtime/`) and `.gitattributes` (`signals.jsonl merge=union`); `--settings` adds the allow rule and the banner hook to `.claude/settings.local.json` (§11); `--claude-md` adds the pointer line to CLAUDE.md, or to AGENTS.md when only that exists (G16). Idempotent; prints every change. The profile and first graphs come from the init conversation |
 | `chat [--last n]` | 0 | the latest chat messages (default 6), oldest first, each cut at 600 characters: for catching up after `/clear` or in a new session |
-| `serve [--no-open]`, `stop`, `status [--json]` | 0 | detached server lifecycle (G18). `serve` reuses a live server of the same skill version, replaces one of another version, and opens the browser only when it starts a new one |
+| `serve [--no-open]`, `stop`, `status [--json]` | 0 | detached server lifecycle (G18). `serve` reuses a live server of the same skill version, replaces one of another version, and opens the browser only when it starts a new one. `status` ends with a line when the permission settings are missing or stale (§11), and when the project has no profile yet (it names the init workflow, §9.1) |
 | `listen`, `pending [--json]`, `ack <seq>`, `say`, `wait`, `notify --hook` | 0 | agent loop (§6.3); `status` also shows the agent status (§6.4) |
 | `patch`, `validate` | 0 | the write path (§5) |
 | `lint`, `archive` | 0 | staleness report; move a done leaf's ephemeral material to `archive/` |
 | `workflow [id]` | 2 | list the workflows (G17), or print one recipe's effective steps (a project override wins) and its reference file (§9.1) |
-| `answer <question> <option \| accept \| decline> [--revisit …]` | 2 | record an answer the user gave in the chat or the terminal, through the same code as the page's answer and suggestion events (§6.2); the note on stdin. A decline without a trigger gets the concern's default (§8.3) |
+| `answer [<question> <choice> [note]]` | 2 | record answers the user gave in the chat or the terminal, through the same code as the page's answer and suggestion events (§6.2). `<choice>` is an option key, `accept` / `decline` for a suggestion, or `-` for free text; the note follows or comes on stdin. With no arguments, stdin holds a round as a YAML list (`question`, `choice`, `note`), written all or nothing. T2.3 adds the revisit flags; a decline without one gets the concern's default (§8.3) |
 | `research [words] [--json]` | 2 | look up research notes by words in their question or summary, each marked fresh or stale (VISION §4.7) |
 | `concerns [--moment m] [--node id] [--json]` | 2 | evaluate and rank concerns (§8) |
 | `detect <concern-id> [--json]` | 2 | run one concern's detectors, with evidence |
@@ -778,9 +778,19 @@ steps:
   - { id: concerns, do: builtin/concern-check, moment: expand }
 ```
 
-`do: builtin/<name>` points at a section of `references/<workflow>.md`. The server
-validates recipes but never runs them; the agent reads the recipe and follows it.
-Project overrides in `.vision-ide/workflows/` replace the default with the same id.
+`do: builtin/<name>` points at a `## <name>` section of `references/<workflow>.md`, or
+else at another workflow (`do: builtin/grill` = run the grill workflow at that point). The
+server validates recipes but never runs them; the agent reads the recipe and follows it.
+Project overrides in `.vision-ide/workflows/` replace the default with the same id; they
+are written through `patch` (`kind: workflow`), and `validate` checks that every step
+resolves (`unknown-step-target`, `missing-do`). A step may name skills instead of a `do`
+(Phase 5).
+
+`vi workflow <id>` prints the effective steps followed by the reference's intro and the
+sections those steps use, in step order. So the agent gets a whole workflow in one
+command, wherever the skill is installed, and a project override that drops a step also
+drops its instructions. A test keeps every section of a shipped reference in use.
+v1 ships `init` and `grill` (T2.1); the others follow in T2.7 and T2.9.
 
 ### 9.2 Grilling (VISION §4.6, §9.5)
 

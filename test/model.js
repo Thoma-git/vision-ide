@@ -43,7 +43,8 @@ export function baseModel() {
     },
     [WF]: {
       schema: WORKFLOW,
-      data: { id: 'expand-node', when: 'user asks to break down a node', steps: [{ id: 'context', do: 'builtin/render-context' }, { id: 'propose', do: 'builtin/propose-children' }] },
+      // Steps that name other workflows: they resolve without a reference of their own.
+      data: { id: 'expand-node', when: 'user asks to break down a node', steps: [{ id: 'context', do: 'builtin/grill' }, { id: 'propose', do: 'builtin/init' }] },
       body: '',
     },
     'system/app/node.md': node({ id: 'app', title: 'App', graph: 'system', status: 'sketched', summary: 'The whole invoicing app.' }),

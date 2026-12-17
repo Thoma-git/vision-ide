@@ -13,6 +13,7 @@ import { basename } from 'node:path';
 import { ancestors } from './index.js';
 import { isNodeId, isRecordId, parseRecordFileName, recordKindOf } from './ids.js';
 import { NODE, PROFILE, RECORD_DIRS, SCHEMAS, SYSTEM_EDGE_KINDS, WORK_EDGE_KINDS, WORKFLOW } from './schema.js';
+import { checkSteps, effectiveWorkflows } from './workflows.js';
 
 /** @typedef {import('./schema.js').FieldSpec} FieldSpec */
 /** @typedef {import('./index.js').ProjectIndex} ProjectIndex */
@@ -553,6 +554,8 @@ function checkProfile(index, issues) {
 function checkWorkflows(index, issues) {
   /** @type {Map<string, string>} */
   const byId = new Map();
+  /** @type {Set<string> | undefined} */
+  let ids;
   for (const wf of index.workflows) {
     const error = reporter(issues, wf.file);
     checkFields(wf.data, WORKFLOW.fields, '', error);
@@ -570,6 +573,10 @@ function checkWorkflows(index, issues) {
         seen.add(step.id);
       }
     }
+    // A step's `do` names a section of the shipped reference with this id, or another
+    // workflow (lib/workflows.js).
+    ids ??= new Set(effectiveWorkflows(index).keys());
+    for (const p of checkSteps(id, wf.data.steps, ids)) error(p.rule, p.message);
   }
 }
 

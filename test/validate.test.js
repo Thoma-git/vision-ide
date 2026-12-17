@@ -80,7 +80,9 @@ const ERROR_CASES = [
   { rule: 'bad-recommended', change: (m) => { data(m, Q1F).recommended = 'C'; } },
   { rule: 'missing-superseded-by', change: (m) => { data(m, DECF).status = 'superseded'; } },
   { rule: 'bad-revisit', change: (m) => { data(m, DECF).revisit.profile = { ambition: ['enterprise'] }; } },
-  { rule: 'duplicate-step', change: (m) => { data(m, WF).steps.push({ id: 'context', do: 'builtin/other' }); } },
+  { rule: 'duplicate-step', change: (m) => { data(m, WF).steps.push({ id: 'context', do: 'builtin/grill' }); } },
+  { rule: 'unknown-step-target', change: (m) => { data(m, WF).steps[1].do = 'builtin/propose-children'; } },
+  { rule: 'missing-do', change: (m) => { delete data(m, WF).steps[0].do; } },
 ];
 
 /** @type {{ rule: string, file?: string, change: (m: Model) => void }[]} */
@@ -126,10 +128,11 @@ for (const c of WARNING_CASES) {
 test('every rule in the code has a test case (add one when you add a rule)', () => {
   const lib = fileURLToPath(new URL('../skills/vision-ide/scripts/lib/', import.meta.url));
   const source = readFileSync(join(lib, 'validate.js'), 'utf8');
-  const indexSource = readFileSync(join(lib, 'index.js'), 'utf8');
+  // The index and the workflow step checks report rules as `rule: '…'` objects.
+  const others = ['index.js', 'workflows.js'].map((f) => readFileSync(join(lib, f), 'utf8')).join('\n');
   const inCode = new Set([
     ...[...source.matchAll(/(?:\berror|\bwarn|\breport|\))\('([a-z][a-z-]+)'/g)].map((x) => x[1]),
-    ...[...indexSource.matchAll(/rule: '([a-z][a-z-]+)'/g)].map((x) => x[1]),
+    ...[...others.matchAll(/rule: '([a-z][a-z-]+)'/g)].map((x) => x[1]),
   ]);
   const tested = new Set([...ERROR_CASES, ...WARNING_CASES].map((c) => c.rule));
   assert.deepEqual([...inCode].filter((r) => !tested.has(r)).sort(), [], 'rules without a test case');

@@ -55,7 +55,8 @@ Start new ideas as `fog` (title only) and add detail as it becomes known.
   `withdrawn`), `prompt` (≤ 1,200), `template` (`text-options` for now), `options`
   (items with `key`, `label`, `detail`, `ratings`), `recommended` (an option key), `reason`, `importance`
   (`skim` \| `check` \| `decide-carefully` \| `your-call`), `blocking`, `deps`, `round`,
-  `source`. The server writes `answer` and `decision` when the user answers on the page.
+  `source`. `answer` and `decision` are written for you: by the server when the user answers
+  on the page, by `vi answer` when they answer in the chat or the terminal.
 - **research**: `question` (≤ 300), `recheck_after` (a date; about 90 days, 30 for fast-moving
   topics), `sources` (items with `url`, `title`, `accessed`), `nodes`. Body: the summary, ≤ 1,500 chars.
 - **profile** (`project.md`): `ambition` (`throwaway` \| `prototype` \| `personal-tool` \|
@@ -118,10 +119,14 @@ Ops:
   - `decision` / `question` / `research`: `set` and `body`; patch makes the id. Name it
     with `ref: $name` and use `$name` in later ops of the same patch.
   - `profile`: `set` and `body` create `project.md`.
-- `update` with `id` (or `kind: profile`): `set` (a value of `null` removes the field),
+  - `workflow`: `set` holds the whole recipe (`id`, `when`, `steps`). It goes to
+    `workflows/<id>.yaml` and replaces the shipped workflow with that id (`vi workflow <id>`
+    shows the steps). Change only what the user asked for.
+- `update` with `id` (or `kind: profile`, or `kind: workflow` plus `id`): `set` (a value of `null` removes the field),
   `unset` (field names), `add` / `remove` (list items), `body` (replaces the whole body).
 - `move`: `id`, `parent` (null = top level), optional `folder`; the node keeps its graph.
-- `delete`: `id`; refused while it has children or is referenced. `cascade: true`
+- `delete`: `id` (plus `kind: workflow` for a project workflow, which brings back the
+  shipped one); refused while it has children or is referenced. `cascade: true`
   deletes the subtree, drops the references and withdraws its open questions. Ask the
   user first.
 - `archive`: `id` of an expired research note or an answered or withdrawn question.
