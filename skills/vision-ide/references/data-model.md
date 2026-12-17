@@ -125,7 +125,9 @@ Ops:
     shows the steps). Change only what the user asked for.
   - `concern`: `set` holds a whole concern; it goes to `concerns/<id>.yaml` and replaces
     the shipped concern with that id. To turn a concern off, record the decision and
-    create `id`, `enabled: false` and `decision: $d1` in the same patch.
+    create `id`, `enabled: false` and `decision: $d1` in the same patch. A
+    `command_passes` detector runs only after the user approves its exact command on the
+    page (`vi detect` says "needs approval" until then); nothing else can approve it.
 - `update` with `id` (or `kind: profile`, or `kind: workflow` / `concern` plus `id`): `set` (a value of `null` removes the field),
   `unset` (field names), `add` / `remove` (list items), `body` (replaces the whole body).
 - `move`: `id`, `parent` (null = top level), optional `folder`; the node keeps its graph.

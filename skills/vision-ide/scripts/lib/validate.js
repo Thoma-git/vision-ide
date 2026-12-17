@@ -13,6 +13,7 @@ import { basename } from 'node:path';
 import { ancestors } from './index.js';
 import { isNodeId, isRecordId, parseRecordFileName, recordKindOf } from './ids.js';
 import { shippedConcerns } from './concerns.js';
+import { GRAPH_RULES } from './detectors/graph-rules.js';
 import {
   CONCERN, DETECTOR_PARAMS, DETECTOR_REGEX_PARAMS, DETECTOR_TYPES, NODE, PROFILE, RECORD_DIRS, SCHEMAS, SYSTEM_EDGE_KINDS, WORK_EDGE_KINDS, WORKFLOW,
 } from './schema.js';
@@ -616,6 +617,9 @@ export function checkConcernData(data, error) {
     const params = typeof type === 'string' && Object.hasOwn(DETECTOR_PARAMS, type) ? DETECTOR_PARAMS[type] : null;
     if (!params) return checkValue(det.type ?? null, DETECTOR_TYPE, `${path}.type`, (rule, message) => error(det.type === undefined ? 'missing-field' : rule, det.type === undefined ? `${path}.type is required` : message));
     checkFields(det, { type: DETECTOR_TYPE, ...params }, path, error);
+    if (type === 'graph_check' && typeof det.rule === 'string' && !Object.hasOwn(GRAPH_RULES, det.rule)) {
+      error('unknown-graph-rule', `${path}.rule "${det.rule}" is not a graph rule; the rules are: ${Object.keys(GRAPH_RULES).join(', ')}`);
+    }
     for (const key of DETECTOR_REGEX_PARAMS) {
       if (!(key in params) || typeof det[key] !== 'string') continue;
       try {

@@ -12,10 +12,16 @@
  * Each event gets an `effect`: a `result` (the id of the decision or node it created)
  * and, for events that don't wake the agent, a one-line `summary`, which `pending` shows
  * at the agent's next wake-up. Thumbs are appended to signals.jsonl (design §4.7).
+ *
+ * `approve-command` adds a command a concern runs to runtime/approvals.json (G21). Only
+ * the server's page route passes `page: true`; from anywhere else (`vi answer` uses this
+ * module too) the event is refused, so no CLI command can approve.
  */
 import { appendFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { concernCommands, writeApprovals } from '../approvals.js';
 import { defaultRevisit, loadConcerns } from '../concerns.js';
+import { buildIndex } from '../index.js';
 import { isNodeId, slugify } from '../ids.js';
 import { applyPatchWith } from '../patch.js';
 import { describeRevisit } from '../revisit.js';
@@ -58,10 +64,11 @@ const firstLine = (s) => s.split('\n').find((l) => l.trim())?.trim() ?? '';
  * Apply what a send of page events changes, before the events are logged.
  * @param {string} visionDir
  * @param {EventInput[]} events  already shape-checked (checkEvents)
- * @param {{ now?: Date, lockTimeoutMs?: number, random?: (max: number) => number }} [options]
+ * @param {{ now?: Date, lockTimeoutMs?: number, random?: (max: number) => number, page?: boolean }} [options]
+ *   `page`: the events come from the page (the only place commands are approved)
  * @returns {Promise<ApplyResult>}
  */
-export async function applyEvents(visionDir, events, { now = new Date(), lockTimeoutMs, random } = {}) {
+export async function applyEvents(visionDir, events, { now = new Date(), lockTimeoutMs, random, page = false } = {}) {
   /** @type {Effect[]} */
   const effects = events.map(() => ({}));
   /** @type {Data[]} */
@@ -79,6 +86,22 @@ export async function applyEvents(visionDir, events, { now = new Date(), lockTim
       errors.push({ event: i + 1, rule: err.rule, message: err.message });
     }
   });
+  /** @type {import('../approvals.js').ConcernCommand[]} */
+  const approvals = [];
+  if (events.some((e) => e.type === 'approve-command')) {
+    const commands = page ? concernCommands(buildIndex(visionDir)) : [];
+    events.forEach((e, i) => {
+      if (e.type !== 'approve-command') return;
+      try {
+        const command = approval(e, commands, page);
+        approvals.push(command);
+        effects[i] = { result: { hash: command.hash }, summary: `approved the command ${JSON.stringify(clip(command.cmd, 80))} (${command.concern})` };
+      } catch (err) {
+        if (!(err instanceof EventError)) throw err;
+        errors.push({ event: i + 1, rule: err.rule, message: err.message });
+      }
+    });
+  }
   if (errors.length) return failed(events, errors);
 
   let changed = false;
@@ -109,7 +132,27 @@ export async function applyEvents(visionDir, events, { now = new Date(), lockTim
     });
   }
   if (signals.length) appendFileSync(join(visionDir, SIGNALS_FILE), signals.map((s) => `${JSON.stringify(s)}\n`).join(''));
+  if (approvals.length) {
+    writeApprovals(visionDir, approvals, now);
+    changed = true; // the page's list of commands to approve changes
+  }
   return { ok: true, changed, effects };
+}
+
+/**
+ * Which command an `approve-command` event approves: `payload.hash` must name a command a
+ * concern in effect runs now, so the user approves exactly the text the page showed.
+ * @param {EventInput} e
+ * @param {import('../approvals.js').ConcernCommand[]} commands
+ * @param {boolean} page
+ */
+function approval(e, commands, page) {
+  if (!page) throw bad('commands are approved on the page only (design §11)');
+  const p = payload(e, ['hash']);
+  if (typeof p.hash !== 'string' || !/^[0-9a-f]{64}$/.test(p.hash)) throw bad('payload.hash is the sha256 of the command, as /api/state lists it');
+  const command = commands.find((c) => c.hash === p.hash);
+  if (!command) throw bad('no concern runs this command now (its file may have changed since the page loaded); reload and look again');
+  return command;
 }
 
 /**

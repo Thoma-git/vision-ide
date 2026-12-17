@@ -2,7 +2,8 @@
 /**
  * The loop-test page (plan T0.9): agent status, chat, a text outline of both graphs, and
  * the offline and "needs you in the terminal" banners. It exists to prove the agent loop
- * end to end; the real UI is Phase 1 (design §10).
+ * end to end; the real UI is Phase 1 (design §10). It is also where the user approves the
+ * commands concerns want to run (T2.4; G21): the only place they can be approved.
  *
  * Everything from the files or the agent is inserted as text (textContent, or the
  * DOM-building markdown renderer), never as HTML.
@@ -12,9 +13,10 @@ import { renderMarkdown } from './markdown.js';
 /** @typedef {{ seq?: number, ts: string, from: 'user' | 'agent', node?: string, text: string }} ChatEntry */
 /** @typedef {{ status: string, handled: number, listeners: number, banner: { message: string, at: string } | null }} Agent */
 /** @typedef {{ id: string, graph: string, parent: string | null, children: string[], data: Record<string, any> }} StateNode */
+/** @typedef {{ cmd: string, hash: string, concern: string, file: string, timeout: number }} PendingCommand */
 /**
  * @typedef {{ project: string, roots: Record<string, string[]>, nodes: StateNode[],
- *   records: { id: string, kind: string, data: Record<string, any> }[],
+ *   records: { id: string, kind: string, data: Record<string, any> }[], pendingCommands: PendingCommand[],
  *   validation: { ok: boolean, errors: unknown[], warnings: unknown[], stats: Record<string, number> } }} State
  */
 
@@ -92,6 +94,7 @@ async function loadState() {
   byId('project').textContent = state.project;
   document.title = `${state.project} · vision-ide`;
   renderOutline();
+  renderApprovals();
   showContext();
 }
 
@@ -159,6 +162,50 @@ function showContext() {
   const n = selected ? nodes.get(selected) : undefined;
   byId('context').hidden = !n;
   byId('context-node').textContent = n ? `${n.data.title} (${n.id})` : '';
+}
+
+// ---- commands awaiting approval (G21) -------------------------------------------------
+
+function renderApprovals() {
+  const pending = model?.pendingCommands ?? [];
+  byId('approvals').hidden = pending.length === 0;
+  byId('approvals-list').replaceChildren(...pending.map((c) => el('li', { 'data-hash': c.hash },
+    el('code', { class: 'cmd' }, c.cmd),
+    el('span', { class: 'from' }, `from ${c.file} (concern ${c.concern}); stopped after ${c.timeout} s`),
+    el('button', { type: 'button', 'data-hash': c.hash }, 'Approve'),
+    el('span', { class: 'error', role: 'alert' }))));
+}
+
+/** @param {Event} ev */
+async function onApprove(ev) {
+  const button = /** @type {HTMLElement} */ (ev.target).closest('button[data-hash]');
+  if (!(button instanceof HTMLButtonElement)) return;
+  const error = button.parentElement?.querySelector('.error');
+  button.disabled = true;
+  if (error) error.textContent = '';
+  try {
+    const res = await fetch('/api/events', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify([{ type: 'approve-command', payload: { hash: button.dataset.hash } }]),
+    });
+    if (!res.ok) {
+      const reply = await res.text();
+      let message = reply;
+      try {
+        message = JSON.parse(reply).error ?? reply;
+      } catch {
+        // a plain-text error
+      }
+      if (error) error.textContent = message;
+      button.disabled = false;
+      return;
+    }
+    await loadState();
+  } catch {
+    if (error) error.textContent = "Couldn't reach the server; nothing was approved.";
+    button.disabled = false;
+  }
 }
 
 // ---- chat --------------------------------------------------------------------------
@@ -232,6 +279,7 @@ document.addEventListener('DOMContentLoaded', () => {
   byId('composer').addEventListener('submit', onSend);
   byId('input').addEventListener('keydown', onKey);
   document.querySelector('.outline')?.addEventListener('click', onOutlineClick);
+  byId('approvals-list').addEventListener('click', onApprove);
   byId('context-clear').addEventListener('click', () => {
     selected = null;
     for (const b of document.querySelectorAll('button.node')) b.setAttribute('aria-pressed', 'false');

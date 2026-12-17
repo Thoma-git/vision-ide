@@ -3,10 +3,14 @@
 // appears in `pending`, a `say` reply appears on the page, and stopping the listener shows
 // the offline banner. Also: the outline, the terminal banner, history after a reload, the
 // lost-connection banner, and no script errors or CSP violations on the way.
+// T2.4: the page shows a command waiting for approval, and approving it works (G21).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { findChrome, launchChrome } from './browser.js';
+import { baseModel, commandConcern, SMOKE, toFiles } from './model.js';
 import { agent, CLI, cli, post, serve, startListen, waitFor } from './server-helpers.js';
 
 const chrome = findChrome();
@@ -92,4 +96,25 @@ test('the page shows the error when a send is refused, and keeps the text', { sk
   })()`);
   await page.until("document.getElementById('send-error').textContent.includes('Too large')");
   assert.equal(await page.evaluate("document.getElementById('input').value.length"), 1100000);
+});
+
+test('the page shows a command waiting for approval exactly, and approving it lets the detector run it', { skip }, async (t) => {
+  const cmd = 'node -e "require(\'fs\').writeFileSync(\'ran.txt\', \'<b>x</b>\')"';
+  const m = baseModel();
+  m[SMOKE] = commandConcern(cmd);
+  const { root, info } = serve(t, toFiles(m));
+  const page = await launchChrome(t, /** @type {string} */ (chrome));
+  await page.open(info.url);
+  await page.until(shown('approvals'));
+  assert.equal(await page.evaluate("document.querySelector('#approvals-list code').textContent"), cmd, 'shown exactly, as text');
+  assert.equal(await page.evaluate("document.querySelectorAll('#approvals-list b').length"), 0);
+  assert.equal(await page.evaluate("document.querySelector('#approvals-list .from').textContent"), 'from .vision-ide/concerns/smoke.yaml (concern smoke); stopped after 60 s');
+  assert.equal(existsSync(join(root, 'ran.txt')), false);
+
+  await page.evaluate("document.querySelector('#approvals-list button').click()");
+  await page.until("document.getElementById('approvals').hidden");
+  const r = cli('detect', 'smoke', '--dir', root);
+  assert.match(r.stdout, /: present \(0\.95\): exit 0/);
+  assert.equal(existsSync(join(root, 'ran.txt')), true);
+  assert.deepEqual(page.problems, []);
 });

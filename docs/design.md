@@ -278,7 +278,7 @@ The logic for roll-up, frontier, critical path, edge lifting and chains lives in
 | `agent.json` | server (`ack` when no server runs) | `handled` seq, listener count, the status `say --status` declared, the "needs you" banner, the derived status, when it last changed (§6.4) |
 | `chat.jsonl` | server | `{ts, from: user\|agent, node?, text}` per line: user messages and `say` posts |
 | `exec.json` | server/CLI | claims, in-progress/review, worktree, session id, live cost (G14) |
-| `approvals.json` | server | approved command hashes (G21) |
+| `approvals.json` | server | approved commands (G21, §11): `{"approved": {"<sha256 of the exact text>": {cmd, concern, file, at}}}`. Only the server writes it, for the page's `approve-command`; delete an entry to take an approval back |
 | `write.lock` | patch | lock file (§5.3) |
 
 ### 4.7 `signals.jsonl` (G13)
@@ -358,7 +358,8 @@ rule, and a test fails if a rule has no case):
   - `bad-pattern`: a `pattern` or `matches` that JavaScript can't read as a regular
     expression (no `(?i)`);
   - `disabled-without-decision`: `enabled: false` without the decision that says why. A
-    file that turns a concern off needs only `id`, `enabled: false` and `decision`.
+    file that turns a concern off needs only `id`, `enabled: false` and `decision`;
+  - `unknown-graph-rule`: a `graph_check` names a rule the code doesn't have (§8.2).
 
 **Warnings** (never block a patch):
 - `wide-leaf`: a leaf that touches more than 4 system nodes.
@@ -565,7 +566,7 @@ stamps the fields and appends:
 | `expand-node`, `research`, `review`, `execute`, `pause`, `node-edit-request`, `visual-feedback` | yes | none |
 | `accept-suggestion`, `decline-suggestion` | no | write the decision record (with the user's reason) |
 | `node-create` (title + parent only, as fog), `node-move`, `node-rename`, `node-edit` (text) | no | apply through patch |
-| `approve-command` | no | add the hash to approvals.json (G21) |
+| `approve-command` | no | add the command to approvals.json (G21); accepted only from the page (its cookie), never from a CLI client |
 | `thumb` | no | append to signals.jsonl |
 
 **How the server applies them** (`scripts/lib/server/mechanical.js`, G24):
@@ -593,14 +594,14 @@ stamps the fields and appends:
 | `node-rename` | the node | `{title, expect?}` | the title (not the folder) |
 | `node-edit` | the node | `{summary?, body?, expect?}`; an empty or null summary removes it | the text |
 | `thumb` | optional | `{value: 1 \| -1, note?, skill?, step?}` | a line in `signals.jsonl` (§4.7) |
-| `approve-command` | – | free | nothing yet: approvals come with execution (Phase 4, G21) |
+| `approve-command` | – | `{hash}`: a command's sha256, as `/api/state` lists it in `pendingCommands` | the command a concern in effect runs with that hash goes into `runtime/approvals.json` with its text, concern, file and time. A hash no concern runs now is refused (its file changed since the page loaded), and so is the event from anywhere but the page (§11) |
 
 `expect` is the content hash the page read (`/api/state` gives one per node and record):
 an edit to something that changed since is refused with 409 rather than overwriting it.
 Summaries look like `moved threat-model under backend-auth`, `renamed auth to "Login"`,
 `edited the summary of auth`, `created rate-limiting ("Rate limiting") under auth`,
 `declined e2e-tests (d-20261217-7qma; back when ambition is production)`,
-`thumb down @auth: "too vague"`.
+`thumb down @auth: "too vague"`, `approved the command "npm run e2e" (e2e-tests)`.
 
 ### 6.3 The commands the loop uses
 
@@ -686,7 +687,7 @@ and passes the checks in §11.
 | Route | Body → answer |
 |---|---|
 | `GET /api/health` | `{ok, pid, version}` |
-| `GET /api/state` | the whole model; every node and record carries its content `hash` (for `expect`) |
+| `GET /api/state` | the whole model; every node and record carries its content `hash` (for `expect`). `pendingCommands`: `[{cmd, hash, concern, file, timeout}]`, the commands concerns run that the user hasn't approved (§11) |
 | `GET /api/stream` | SSE. Frames: `hello` `{version, seq, agent, pending}`; `state` `{version}` (files changed); `events` `{seq, events: [{seq, type, wake, node, result?, summary?}]}`; `chat` `[{seq?, ts, from, node?, text}]`; `agent` (the status snapshot). A comment line every 25 s keeps it open |
 | `POST /api/events` | `[{type, node?, payload, batch?}]` (§6.1) → `{ok, seqs, results}`, or an error that changed nothing (§6.2) |
 | `GET /api/agent` | `{status, handled, listeners, declared, banner, updated}` |
@@ -709,7 +710,7 @@ and passes the checks in §11.
 | `answer [<question> <choice> [note]]` | 2 | record answers the user gave in the chat or the terminal, through the same code as the page's answer and suggestion events (§6.2). `<choice>` is an option key, `accept` / `decline` for a suggestion, or `-` for free text; the note follows or comes on stdin. With no arguments, stdin holds a round as a YAML list (`question`, `choice`, `note`, `revisit`: a map or `never`), written all or nothing. The single form sets the trigger with `--revisit <dimension>=<v1,v2>` (once per dimension), `--revisit-date`, `--revisit-node` or `--no-revisit`; a decline without one gets the concern's default (§8.3). Each line names the decision, what it superseded and its trigger |
 | `research [words] [--json]` | 2 | look up research notes by words in their question or summary, each marked fresh or stale (VISION §4.7) |
 | `concerns [--moment m] [--node id] [--json]` | 2 | evaluate and rank concerns (§8) |
-| `detect <concern-id> [--json]` | 2 | run one concern's detectors, with evidence |
+| `detect <concern-id> [--json]` | 2 | run one concern's detectors: one line each with its state, confidence and evidence, then whether the concern is handled and by what (§8.2). An unapproved command is `unknown` ("needs approval"); `detect` never approves |
 | `templates [name]` | 1 | template catalogue and schemas, on demand (G10) |
 | `render-context <node-id>` | 2 | context bundle (VISION §8, items 1–6; the playbook and skills join in Phase 5), with a budget warning |
 
@@ -727,22 +728,42 @@ refuses one that doesn't. Project concern files are written through `patch`
 
 ### 8.2 Detectors
 
-Each detector returns `{state: present | absent | unknown, evidence: [string], confidence: 0..1}`.
-`unknown` means "not detected"; `absent` means "detected absent" (VISION §4.4).
+`scripts/lib/detectors/`. Each detector returns `{state: present | absent | unknown,
+evidence: [string], confidence: 0..1}`. The state is about the practice the concern wants:
+`present` (in place), `absent` (looked, and it isn't), `unknown` (not detected: a scan
+cap, an unreadable file, a command awaiting approval or timed out, a rubric). `unknown` is
+never reported as `absent` (VISION §4.4).
 
-| Type | Parameters | Notes |
-|---|---|---|
-| `file_exists` | `path` (glob alternatives with `\|`) | |
-| `config_contains` | `file`, `pattern` (regex) | |
-| `ci_step` | `matches` (regex) | scans `.github/workflows/*`, `.gitlab-ci.yml`, … |
-| `code_pattern` | `glob`, `pattern`, optional `expect: present\|absent` | bounded scan, skips vendored folders |
-| `command_passes` | `cmd`, optional `timeout` (1–600 s) | every command needs approval, shipped or not (G21, §11) |
-| `graph_check` | `rule` (a **named** rule implemented in code) | e.g. `code-leaves-have-test-done-when` |
-| `decision_exists` | (implicit) | a non-revisit-due decision lists this concern |
-| `reviewer_rubric` | `rubric` | always `unknown` to the engine; the agent judges it in `review` |
+| Type | Parameters | Present / absent confidence | Notes |
+|---|---|---|---|
+| `file_exists` | `path` (globs, alternatives with `\|`) | 0.9 / 0.9 | |
+| `config_contains` | `file` (as `path`), `pattern` | 0.9 / 0.8; 0.7 when there is no such file | |
+| `ci_step` | `matches` | 0.9 / 0.8; 0.7 without any CI configuration | reads GitHub Actions, GitLab CI, CircleCI, Azure Pipelines, Bitbucket, Jenkinsfile, Travis, Buildkite, Drone, Woodpecker, Forgejo, Gitea, Cloud Build and AppVeyor files |
+| `code_pattern` | `glob`, `pattern`, optional `expect: present\|absent` | 0.7 / 0.6 for `present`; 0.7 / 0.8 for `absent` | with `expect: absent`, finding the pattern means the practice is missing (e.g. a key in the code). No file matching the glob: 0.5 either way, too little to count |
+| `command_passes` | `cmd`, optional `timeout` (1–600 s, default 60) | 0.95 / 0.9 | runs only once the user approved the exact text on the page (G21, §11); exit 0 is present, another exit is absent (with the output's last lines), a timeout is unknown |
+| `graph_check` | `rule` (a **named** rule implemented in code) | 1 / 1 | `code-leaves-have-test-done-when` (every ready or done task leaf that touches the system has a test in `done_when`: a sentence naming one, or a `{cmd}`), `system-nodes-have-code` (every done system leaf has `code:` globs). `unknown` when there is nothing to judge yet |
+| `decision_exists` | (implicit) | 1 / 1 | an accepted or declined decision lists the concern and is not revisit-due (§8.3). Every concern gets this check, listed or not; it runs first |
+| `reviewer_rubric` | `rubric` | – | always `unknown` to the engine; the agent judges it in `review` |
 
 A concern is **handled** when a decision covers it (`decision_exists`), or when any
 sensor detector (all types except `reviewer_rubric`) is `present` with confidence ≥ 0.6.
+
+**Scans** are bounded and need no dependencies (Node's `fs.globSync` is stable only from
+22.17):
+- **Globs** match the whole path from the project root (the folder holding `.vision-ide/`):
+  `*` stays within a folder, `**` spans folders, plus `?`, `[a-z]`, `[!a-z]` and
+  `{ts,tsx}`. `*.ts` is a file at the root; `**/*.ts` is any. A plain path is looked up
+  directly.
+- **One walk per run**, shared by its detectors. It skips `.git`, `.vision-ide` (the
+  model's words about the code would count as the code), dependency, vendored and build
+  folders (`node_modules`, `vendor`, `dist`, `build`, `target`, `.venv`, …) and
+  symbolic links. It stops after 50,000 files and folders.
+- **Reads:** at most 16 MB per detector and 1 MB per file; binary files are passed over.
+- **Caps are reported.** When a cap stops a scan, the evidence says so, and what the
+  scan didn't see makes the result `unknown`, never `absent`.
+- **Patterns** are JavaScript regular expressions matched one line at a time (lines cut
+  at 4,000 characters); the evidence quotes `file:line: text`.
+- **Paths** that leave the project (absolute, or with `..`) are never read.
 
 ### 8.3 Ranking (G15)
 
@@ -940,11 +961,19 @@ reply. A command holding `{` and a quote always prompts, rules or not, so patche
 as YAML (§5.2). Nothing approves tool calls automatically.
 
 **Commands (G21):** a `command_passes` detector (and, from Phase 4, a `done_when`
-check) runs a command only if its sha256 is in `approvals.json`. Until then its state is
-`unknown` ("needs approval"). The page shows each pending command exactly, with the file
-it comes from, and approval comes only from there (`approve-command`). No CLI command
-approves: the agent's own commands run without a prompt (above), so a CLI approval
-would let any repo file run anything. This holds for the shipped library too, since a
+check) runs a command only if the sha256 of its exact text is in `approvals.json`;
+changing one character makes it a new, unapproved command. Until then its state is
+`unknown` ("needs approval"). The page shows each pending command exactly, as text, with
+the file it comes from, and approval comes only from there (`approve-command`):
+- the server accepts the event only with the page's cookie, not a Bearer token, and only
+  for a hash that a concern in effect runs now;
+- no CLI command approves: the agent's own commands run without a prompt (above), so a
+  CLI approval would let any repo file run anything. `vi answer` shares the event code
+  but can't set the page flag (a test checks both).
+
+An approved command runs from the project root through the shell, with no input,
+`CI=true` (so test runners don't start a watch mode) and its timeout; at the timeout it
+is killed with its child processes. Only the last 8 KB of its output are kept. This holds for the shipped library too, since a
 fixed command such as `npm test` still runs scripts the repo defines; the shipped
 concerns therefore use no `command_passes` (a test checks it). *(G21 as changed
 while splitting Phase 2; built in T2.4.)*

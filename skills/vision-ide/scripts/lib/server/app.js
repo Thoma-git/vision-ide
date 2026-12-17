@@ -6,11 +6,12 @@
  *   GET  /?t=<token>   checks the token, sets an HttpOnly cookie, redirects to /
  *   GET  /             the page (assets/ui/index.html); /ui/*, /shared/*, /vendor/* assets
  *   GET  /api/health   {ok, pid, version}; clients use it to tell our server from a reused pid
- *   GET  /api/state    the whole model as JSON
+ *   GET  /api/state    the whole model as JSON, with the commands awaiting approval
  *   GET  /api/stream   server-sent events: hello, state (files changed), events, chat,
  *                      agent; `?client=listen` marks the connection as the agent's listener
  *   POST /api/events   events from the page: answers and mechanical edits are applied first
- *                      (mechanical.js; all or nothing), then appended to runtime/events.jsonl
+ *                      (mechanical.js; all or nothing), then appended to runtime/events.jsonl;
+ *                      `approve-command` only with the page's cookie, not a Bearer token
  *   GET  /api/agent    the agent's status (lib/server/agent.js)
  *   GET  /api/chat     the last 200 chat entries (user messages and `say` replies)
  *   POST /api/agent/ack     {seq}: events up to seq are handled
@@ -28,6 +29,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { basename, dirname, extname, join, sep } from 'node:path';
+import { pendingCommands } from '../approvals.js';
 import { buildIndex } from '../index.js';
 import { contentHash } from '../patch.js';
 import { validateIndex } from '../validate.js';
@@ -127,15 +129,16 @@ export async function startServer({ visionDir, token, port = 0, assetsDir = join
     return a.length === b.length && timingSafeEqual(a, b);
   };
 
+  /** The page: it carries the cookie set by the token link. @param {Req} req */
+  const fromPage = (req) => (req.headers.cookie ?? '').split(';').some((part) => {
+    const [name, ...value] = part.trim().split('=');
+    return name === cookieName() && isToken(value.join('='));
+  });
+
   /** @param {Req} req */
   const authorized = (req) => {
     const auth = req.headers.authorization;
-    if (auth?.startsWith('Bearer ') && isToken(auth.slice(7))) return true;
-    for (const part of (req.headers.cookie ?? '').split(';')) {
-      const [name, ...value] = part.trim().split('=');
-      if (name === cookieName() && isToken(value.join('='))) return true;
-    }
-    return false;
+    return (auth?.startsWith('Bearer ') && isToken(auth.slice(7))) || fromPage(req);
   };
 
   /** @param {Req} req @param {Res} res */
@@ -191,7 +194,8 @@ export async function startServer({ visionDir, token, port = 0, assetsDir = join
       if (url.pathname === '/api/events') {
         const checked = checkEvents(body.value);
         if ('error' in checked) return json(res, 400, { ok: false, error: checked.error });
-        const applied = await applyEvents(visionDir, checked.events);
+        // Only the page approves commands; CLI clients (Bearer) can't (G21, design §11).
+        const applied = await applyEvents(visionDir, checked.events, { page: fromPage(req) });
         if (!applied.ok) return json(res, applied.status, { ok: false, error: applied.error, errors: applied.errors });
         if (applied.changed) stateChanged();
         const stored = log.append(checked.events, applied.effects);
@@ -312,6 +316,8 @@ export function buildState(visionDir, version) {
     records: [...index.records.values()].map(({ id, kind, file, data, body }) => ({ id, kind, file, data, body, hash: contentHash(index.tree.readBytes(file)) })),
     archived: [...index.archived.keys()],
     workflows: index.workflows.map(({ file, data }) => ({ file, data })),
+    // commands concerns want to run that the user hasn't approved yet (G21; design §11)
+    pendingCommands: pendingCommands(index),
     validation: validateIndex(index),
   };
 }

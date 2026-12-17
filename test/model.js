@@ -33,6 +33,20 @@ export const CON = 'concerns/rate-limiting.yaml';
 /** @param {Record<string, any>} data @param {string} [body] @returns {Entry} */
 export const node = (data, body = '') => ({ schema: NODE, data, body });
 
+export const SMOKE = 'concerns/smoke.yaml';
+/**
+ * A project concern that checks itself by running a command (G21: it needs approval).
+ * @param {string} cmd
+ */
+export const commandConcern = (cmd) => ({
+  schema: CONCERN,
+  data: {
+    id: 'smoke', title: 'Smoke test', group: 'quality', severity: 'medium', cost_now: 'low', retrofit_cost: 'low', reversibility: 'two-way',
+    skip_risk: 'A broken build ships.', when_to_raise: ['review'], detectors: [{ type: 'command_passes', cmd }],
+  },
+  body: '',
+});
+
 /** A small but complete, valid project: both graphs 3 levels deep, records, profile, workflow. */
 export function baseModel() {
   /** @type {Model} */

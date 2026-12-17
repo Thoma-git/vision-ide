@@ -137,6 +137,7 @@ terminal" on the page (after about six seconds, while the user is away from the 
 | `vi patch [--check]` | the only way to change `.vision-ide/` (YAML on stdin) |
 | `vi workflow [id]` | list the workflows, or print one with what to do at each step |
 | `vi answer [<question-id> <choice> [note]]` | record the user's answers (a round: a YAML list on stdin) |
+| `vi detect <concern-id>` | is a concern handled? Each detector's state and evidence |
 | `vi validate` / `vi lint` | check the model; list stale research, questions and decisions |
 | `vi archive <node-id>` | move a done leaf's finished records to `archive/` |
 

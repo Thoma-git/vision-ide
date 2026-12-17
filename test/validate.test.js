@@ -85,6 +85,7 @@ const ERROR_CASES = [
   { rule: 'missing-do', change: (m) => { delete data(m, WF).steps[0].do; } },
   { rule: 'bad-pattern', change: (m) => { data(m, CON).detectors[0].pattern = 'rateLimit('; } },
   { rule: 'disabled-without-decision', change: (m) => { data(m, CON).enabled = false; } },
+  { rule: 'unknown-graph-rule', change: (m) => { data(m, CON).detectors.push({ type: 'graph_check', rule: 'every-node-is-pretty' }); } },
 ];
 
 /** @type {{ rule: string, file?: string, change: (m: Model) => void }[]} */

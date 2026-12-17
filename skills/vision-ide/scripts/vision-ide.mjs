@@ -94,7 +94,10 @@ export const COMMANDS = Object.freeze([
   },
   { name: 'research', args: '[words] [--json]', summary: 'find research notes, marked fresh or stale', task: 'T2.7' },
   { name: 'concerns', args: '[--moment m] [--node id] [--json]', summary: 'ranked, unhandled concerns with evidence', task: 'T2.5' },
-  { name: 'detect', args: '<concern-id> [--json]', summary: "run one concern's detectors", task: 'T2.4' },
+  {
+    name: 'detect', args: '<concern-id> [--json] [--dir path]', summary: "run one concern's detectors: is it handled, and the evidence", task: 'T2.4',
+    run: async (argv) => (await import('./commands/detect.js')).run(argv),
+  },
   { name: 'templates', args: '[name]', summary: 'question and visual template formats', task: 'T1.6' },
   { name: 'render-context', args: '<node-id>', summary: 'minimal context bundle for work on a node', task: 'T2.8' },
 ]);
