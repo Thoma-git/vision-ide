@@ -50,7 +50,8 @@ Start new ideas as `fog` (title only) and add detail as it becomes known.
 - **decision**: `title` (≤ 80), `status` (`accepted` \| `declined` \| `superseded`), `source`
   (a question id, `concern:<id>` or `chat`), `chosen`, `alternatives`, `nodes`, `concerns`,
   `research`, `durable`, `revisit` (any of `profile` (e.g. `ambition: [product]`), `date`, `node_done`),
-  `superseded_by` (required when superseded). Body: why, ≤ 2,500 chars.
+  `superseded_by` (required when superseded). Body: why, ≤ 2,500 chars. When any part of
+  `revisit` holds, `lint` reports `decision-revisit-due`: talk it over with the user.
 - **question**: `node` (or none for the whole project), `status` (`open` \| `answered` \|
   `withdrawn`), `prompt` (≤ 1,200), `template` (`text-options` for now), `options`
   (items with `key`, `label`, `detail`, `ratings`), `recommended` (an option key), `reason`, `importance`

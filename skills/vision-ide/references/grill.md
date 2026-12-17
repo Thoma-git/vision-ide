@@ -88,6 +88,9 @@ vi answer <<'EOF'
 - question: q-20261217-aa01
   choice: decline
   note: Not before launch.
+  revisit:
+    profile:
+      audience: [public]
 - question: q-20261217-b7kq
   note: Use magic links instead.
 EOF
@@ -97,6 +100,12 @@ EOF
   when the user answered in their own words; those go in `note` either way.
 - Each answer becomes a decision linked to the question's node. Answering again
   supersedes the earlier decision.
+- `revisit` says when the decision comes back: any of `profile`, `date` and `node_done`,
+  or `never`. A declined suggestion without one comes back when the profile reaches the
+  level where its concern gets more severe; the output line says when. Set your own
+  when the user names one ("after launch", "next quarter"). One answer alone can use
+  flags instead: `vi answer <id> decline --revisit audience=public`, `--revisit-date`,
+  `--revisit-node`, `--no-revisit`.
 - Answers given on the page are already recorded: `pending` shows them with `⇒ d-…`.
 
 Then act on the answers: patch the nodes they change, and say briefly what changed.

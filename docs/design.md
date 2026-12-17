@@ -510,6 +510,9 @@ advice and never block anything, so the exit code is 0. The UI shows them. Rules
 - `decision-orphaned`: every node the decision is linked to is `dropped`. Both link
   directions count: the decision's `nodes`, and nodes whose `decisions` list it.
   Superseded decisions are skipped.
+- `decision-revisit-due`: the decision's `revisit` trigger has fired (§8.3; `lib/revisit.js`).
+  The message names the parts that fired. The agent looks at it again with the user:
+  keep it with a new trigger, or supersede it. Superseded decisions are skipped.
 - `code-drift`: a `done` node with `code:` globs whose code changed after its node.md
   last did.
   - **How it's measured:** git commits touching the globs after the last commit that
@@ -583,8 +586,8 @@ stamps the fields and appends:
 
 | Type | `node` | `payload` | Server writes |
 |---|---|---|---|
-| `answer` | – | `{question, option?, note?}`: an option key, free text, or both | the question: `status: answered`, `answer: {option?, note?, at}`, `decision`; a new decision (title = the option's label or the note's first line, `chosen`, `alternatives` = the other labels, `nodes` = the question's node, `source` = the question, body = the note); the node's `decisions` list. Answering again supersedes the earlier decision |
-| `accept-suggestion`, `decline-suggestion` | – | `{question, note?}` (the note is the reason) | as `answer`, for a question with `source: concern:<id>`; the decision is `accepted` or `declined`, titled "Accepted: / Declined: <prompt>", with `concerns: [<id>]` |
+| `answer` | – | `{question, option?, note?, revisit?}`: an option key, free text, or both | the question: `status: answered`, `answer: {option?, note?, at}`, `decision`; a new decision (title = the option's label or the note's first line, `chosen`, `alternatives` = the other labels, `nodes` = the question's node, `source` = the question, body = the note, `revisit` when given); the node's `decisions` list. Answering again supersedes the earlier decision |
+| `accept-suggestion`, `decline-suggestion` | – | `{question, note?, revisit?}` (the note is the reason; `revisit: null` means none) | as `answer`, for a question with `source: concern:<id>`; the decision is `accepted` or `declined`, titled "Accepted: / Declined: <prompt>", with `concerns: [<id>]`. A decline without `revisit` gets the concern's default (§8.3). Earlier verdicts on the same concern (decisions about it alone, made on one of its suggestions) are superseded |
 | `node-create` | – | `{title, parent}` or `{title, graph}` for a top-level node; optional `id` | a `fog` node. Without an id, one is made from the title that no node and no sibling folder uses (`threat-model`, then `threat-model-2`, …) |
 | `node-move` | the node | `{parent: id \| null, expect?}` | the move (§5.2) |
 | `node-rename` | the node | `{title, expect?}` | the title (not the folder) |
@@ -596,7 +599,8 @@ stamps the fields and appends:
 an edit to something that changed since is refused with 409 rather than overwriting it.
 Summaries look like `moved threat-model under backend-auth`, `renamed auth to "Login"`,
 `edited the summary of auth`, `created rate-limiting ("Rate limiting") under auth`,
-`declined e2e-tests (d-20261217-7qma)`, `thumb down @auth: "too vague"`.
+`declined e2e-tests (d-20261217-7qma; back when ambition is production)`,
+`thumb down @auth: "too vague"`.
 
 ### 6.3 The commands the loop uses
 
@@ -702,7 +706,7 @@ and passes the checks in §11.
 | `patch`, `validate` | 0 | the write path (§5) |
 | `lint`, `archive` | 0 | staleness report; move a done leaf's ephemeral material to `archive/` |
 | `workflow [id]` | 2 | list the workflows (G17), or print one recipe's effective steps (a project override wins) and its reference file (§9.1) |
-| `answer [<question> <choice> [note]]` | 2 | record answers the user gave in the chat or the terminal, through the same code as the page's answer and suggestion events (§6.2). `<choice>` is an option key, `accept` / `decline` for a suggestion, or `-` for free text; the note follows or comes on stdin. With no arguments, stdin holds a round as a YAML list (`question`, `choice`, `note`), written all or nothing. T2.3 adds the revisit flags; a decline without one gets the concern's default (§8.3) |
+| `answer [<question> <choice> [note]]` | 2 | record answers the user gave in the chat or the terminal, through the same code as the page's answer and suggestion events (§6.2). `<choice>` is an option key, `accept` / `decline` for a suggestion, or `-` for free text; the note follows or comes on stdin. With no arguments, stdin holds a round as a YAML list (`question`, `choice`, `note`, `revisit`: a map or `never`), written all or nothing. The single form sets the trigger with `--revisit <dimension>=<v1,v2>` (once per dimension), `--revisit-date`, `--revisit-node` or `--no-revisit`; a decline without one gets the concern's default (§8.3). Each line names the decision, what it superseded and its trigger |
 | `research [words] [--json]` | 2 | look up research notes by words in their question or summary, each marked fresh or stale (VISION §4.7) |
 | `concerns [--moment m] [--node id] [--json]` | 2 | evaluate and rank concerns (§8) |
 | `detect <concern-id> [--json]` | 2 | run one concern's detectors, with evidence |
@@ -746,8 +750,9 @@ sensor detector (all types except `reviewer_rubric`) is `present` with confidenc
    unlisted dimensions match anything) and `when_to_raise` includes the current moment.
 2. Remove concerns that are handled, out of scope, or declined without a revisit trigger
    that has fired.
-3. Score = weight(severity after `severity_when`) × cost(retrofit) ÷ cost(now), with
-   weights 2.5/5/7.5/10 and costs 1/2/3.
+3. Score = weight(effective severity) × cost(retrofit) ÷ cost(now), with weights
+   2.5/5/7.5/10 and costs 1/2/3. The effective severity is the highest of `severity` and
+   every `severity_when` entry that matches the profile: entries only raise it.
 4. Sort one-way doors first, then by score. Ties go to the concern with more `absent`
    evidence.
 5. Return the top 5, each with its score, evidence, `skip_risk`, sources and its rating
@@ -764,7 +769,8 @@ the concern again with the old decision's id and reason. A declined suggestion's
 default trigger is the concern's first `severity_when` entry (in file order) that
 would make it more severe than it is now. For example, "no e2e tests" comes back at
 `ambition: [product, production]`. The suggestion shows that default, and the user
-can change it or say "never" (G28). Reopening a decline supersedes the decision.
+can change it or say "never" (G28). Reopening a decline supersedes the decision, and
+so does any later verdict on the same concern.
 
 ### 8.4 Calibration targets (Phase 2 acceptance, evals in `evals/`)
 

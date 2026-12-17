@@ -101,5 +101,8 @@ test("the workflows' example patches apply after the data model's, and the answe
   assert.ok(round);
   const answers = /** @type {any[]} */ (parseYamlValue(round[1]));
   assert.ok(Array.isArray(answers) && answers.length === 3);
-  for (const a of answers) assert.deepEqual(Object.keys(a).filter((k) => !['question', 'choice', 'note'].includes(k)), []);
+  for (const a of answers) {
+    assert.deepEqual(Object.keys(a).filter((k) => !['question', 'choice', 'note', 'revisit'].includes(k)), []);
+    if ('revisit' in a) assert.ok(a.revisit === 'never' || (a.revisit && typeof a.revisit === 'object' && !Array.isArray(a.revisit)), 'revisit is a map or never');
+  }
 });

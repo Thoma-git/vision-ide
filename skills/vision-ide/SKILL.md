@@ -117,7 +117,7 @@ terminal" on the page (after about six seconds, while the user is away from the 
   round, whether the user answered in the chat or here. Answers given on the page are
   recorded already: `pending` shows the decision after `⇒`. For a decision made in
   passing, create one (`source: chat`) and link it from its node. Don't propose again
-  what the user declined unless they reopen it.
+  what the user declined unless they reopen it or `lint` shows it revisit-due.
 - **Stay small.** You coordinate: hand research and long tasks to subagents and keep
   only their short results. Start new ideas as `fog` nodes (a title only). Keep
   summaries to two sentences and a node body to about a page.

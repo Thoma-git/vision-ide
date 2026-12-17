@@ -7,6 +7,8 @@
  * - research-expired: a research note past its `recheck_after` date.
  * - question-stale: a question open for more than 14 days.
  * - decision-orphaned: a decision whose linked nodes are all dropped.
+ * - decision-revisit-due: an accepted or declined decision whose revisit trigger has
+ *   fired (lib/revisit.js).
  * - code-drift: a `done` system node whose `code:` files changed in commits made after the
  *   last commit that touched its node.md. Setting `reconciled: <today>` on the node (and
  *   committing) marks it as checked against the code.
@@ -15,6 +17,7 @@ import { spawnSync } from 'node:child_process';
 import { dirname } from 'node:path';
 import { utcYmd } from './ids.js';
 import { VISION_DIR } from './project.js';
+import { revisitContext, revisitDue } from './revisit.js';
 
 /** @typedef {import('./index.js').ProjectIndex} ProjectIndex */
 /** @typedef {{ rule: string, file: string, id: string, message: string }} Finding */
@@ -37,6 +40,7 @@ export function lintProject(index, { now = new Date() } = {}) {
   /** @type {string[]} */
   const notes = [];
   const today = isoDate(now);
+  const revisit = revisitContext(index, now);
 
   for (const r of index.records.values()) {
     const d = r.data;
@@ -61,6 +65,13 @@ export function lintProject(index, { now = new Date() } = {}) {
         findings.push({
           rule: 'decision-orphaned', file: r.file, id: r.id,
           message: `every node it is linked to is dropped (${nodes.map((n) => n.id).join(', ')}); supersede it if it no longer applies`,
+        });
+      }
+      const due = revisitDue(d, revisit);
+      if (due.length) {
+        findings.push({
+          rule: 'decision-revisit-due', file: r.file, id: r.id,
+          message: `its revisit trigger fired (${due.join('; ')}); look at it again with the user: keep it with a new trigger, or supersede it`,
         });
       }
     }

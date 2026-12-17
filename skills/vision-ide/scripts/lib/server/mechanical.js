@@ -15,8 +15,10 @@
  */
 import { appendFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { defaultRevisit, loadConcerns } from '../concerns.js';
 import { isNodeId, slugify } from '../ids.js';
 import { applyPatchWith } from '../patch.js';
+import { describeRevisit } from '../revisit.js';
 
 /** @typedef {import('./events.js').EventInput} EventInput */
 /** @typedef {import('../index.js').ProjectIndex} ProjectIndex */
@@ -266,13 +268,20 @@ const BUILDERS = {
 /**
  * An answer, or a suggestion accepted or declined: the question is answered, a decision
  * records it, and the node links the decision. Answering again supersedes the earlier
- * decision.
+ * decision, and so does a new verdict on the same concern (design §8.3).
+ *
+ * `payload.revisit` sets the decision's revisit trigger (null: none). A declined
+ * suggestion without one gets its concern's default (G28): it comes back when the profile
+ * reaches the level where the concern gets more severe.
  * @param {ProjectIndex} index @param {EventInput} e @param {string} ref @param {Context} ctx
  * @param {'accept' | 'decline' | undefined} verdict  set for accept-/decline-suggestion
  * @returns {Built}
  */
 function answer(index, e, ref, ctx, verdict) {
-  const p = payload(e, verdict ? ['question', 'note'] : ['question', 'option', 'note']);
+  const p = payload(e, verdict ? ['question', 'note', 'revisit'] : ['question', 'option', 'note', 'revisit']);
+  if (p.revisit !== undefined && p.revisit !== null && !isMap(p.revisit)) {
+    throw bad('payload.revisit is a map with profile, date and/or node_done, or null for no trigger');
+  }
   if (typeof p.question !== 'string') throw bad(`${e.type} needs payload.question: the question id`);
   const q = index.records.get(p.question);
   if (!q || q.kind !== 'question') throw new EventError('not-found', `there is no question "${p.question}"`);
@@ -297,6 +306,12 @@ function answer(index, e, ref, ctx, verdict) {
   }
 
   const declined = concern !== null && key === 'decline';
+  /** @type {Data | null} */
+  let revisit = p.revisit === undefined ? null : /** @type {Data | null} */ (p.revisit);
+  if (p.revisit === undefined && declined && concern) {
+    const c = loadConcerns(index).active.get(concern);
+    revisit = c ? defaultRevisit(c.data, index.profile?.data) : null;
+  }
   // A question about a node that no longer exists still gets its answer recorded.
   const node = typeof d.node === 'string' && index.nodes.has(d.node) ? d.node : undefined;
   const label = chosen ? String(chosen.label) : undefined;
@@ -316,20 +331,40 @@ function answer(index, e, ref, ctx, verdict) {
         ...(alternatives.length ? { alternatives } : {}),
         ...(node ? { nodes: [node] } : {}),
         ...(concern ? { concerns: [concern] } : {}),
+        ...(revisit ? { revisit } : {}),
       },
       ...(note ? { body: note } : {}),
     },
     { op: 'update', id: q.id, set: { status: 'answered', answer: { ...(key !== undefined ? { option: key } : {}), ...(note ? { note } : {}), at: ctx.at }, decision: ref } },
   ];
   if (node) ops.push({ op: 'update', id: node, add: { decisions: [ref] } });
-  if (d.status === 'answered' && typeof d.decision === 'string' && index.records.has(d.decision)) {
-    ops.push({ op: 'update', id: d.decision, set: { status: 'superseded', superseded_by: ref } });
-  }
+  /** @type {Set<string>} */
+  const replaced = new Set();
+  if (d.status === 'answered' && typeof d.decision === 'string' && index.records.has(d.decision)) replaced.add(d.decision);
+  if (isVerdict && concern) for (const id of earlierVerdicts(index, concern)) replaced.add(id);
+  for (const id of replaced) ops.push({ op: 'update', id, set: { status: 'superseded', superseded_by: ref } });
+  const back = declined && revisit ? `; back ${describeRevisit(revisit)}` : '';
   return {
     ops,
     result: { decision: ref },
-    ...(concern ? { summary: `${declined ? 'declined' : 'accepted'} ${concern} (${ref})` } : {}),
+    ...(concern ? { summary: `${declined ? 'declined' : 'accepted'} ${concern} (${ref}${back})` } : {}),
   };
+}
+
+/**
+ * The verdicts already recorded on a concern that are still in force: accepted or declined
+ * decisions about that concern alone, made on one of its suggestions.
+ * @param {ProjectIndex} index @param {string} concern
+ * @returns {string[]}
+ */
+function earlierVerdicts(index, concern) {
+  return [...index.records.values()].filter((r) => {
+    const d = r.data;
+    if (r.kind !== 'decision' || (d.status !== 'accepted' && d.status !== 'declined')) return false;
+    if (!Array.isArray(d.concerns) || d.concerns.length !== 1 || d.concerns[0] !== concern) return false;
+    const source = typeof d.source === 'string' ? d.source : '';
+    return source === `concern:${concern}` || index.records.get(source)?.data.source === `concern:${concern}`;
+  }).map((r) => r.id);
 }
 
 /**

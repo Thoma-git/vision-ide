@@ -15,6 +15,7 @@
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { SEVERITIES } from './schema.js';
 import { SKILL_DIR } from './workflows.js';
 import { parseYamlFile } from './yaml-io.js';
 
@@ -32,6 +33,9 @@ import { parseYamlFile } from './yaml-io.js';
 
 /** The folder of the shipped library, inside the skill. */
 export const LIBRARY_DIR = 'concerns';
+
+/** @param {unknown} v @returns {v is Data} */
+const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** @type {Map<string, { concerns: Concern[], problems: string[] }>} */
 const cache = new Map();
@@ -106,4 +110,67 @@ export function loadConcerns(index, skillDir = SKILL_DIR) {
     }
   }
   return library;
+}
+
+// ---- matching a profile (design §8.3) --------------------------------------------------------
+
+/**
+ * Does the profile match? Every dimension listed must match: the profile's value is one of
+ * the listed values (for `platforms` and `stack`, any of its values is). A dimension the
+ * profile hasn't set doesn't match. Nothing listed matches every profile.
+ * Used for `applies_when`, `severity_when` and `revisit.profile`.
+ * @param {unknown} match   dimension → values
+ * @param {Data | null | undefined} profile
+ * @returns {boolean}
+ */
+export function profileMatches(match, profile) {
+  if (!isMap(match)) return true;
+  return Object.entries(match).every(([dim, values]) => {
+    const want = (Array.isArray(values) ? values : [values]).map(String);
+    const have = profile?.[dim];
+    if (have === undefined || have === null) return false;
+    return (Array.isArray(have) ? have : [have]).some((v) => want.includes(String(v)));
+  });
+}
+
+/** @param {unknown} severity @returns {number} -1 for an unknown severity */
+const rank = (severity) => SEVERITIES.indexOf(/** @type {typeof SEVERITIES[number]} */ (severity));
+
+/** @param {unknown} when @returns {boolean} a non-empty match */
+const hasConditions = (when) => isMap(when) && Object.keys(when).length > 0;
+
+/**
+ * A concern's severity for a profile: the highest of its `severity` and of every
+ * `severity_when` entry that matches. Entries only ever raise it: to make a concern mild
+ * for small projects, give it a low severity and raise it for the others.
+ * @param {Data} concern
+ * @param {Data | null | undefined} profile
+ * @returns {string}
+ */
+export function effectiveSeverity(concern, profile) {
+  let best = String(concern.severity);
+  for (const entry of Array.isArray(concern.severity_when) ? concern.severity_when : []) {
+    if (isMap(entry) && hasConditions(entry.when) && profileMatches(entry.when, profile) && rank(entry.severity) > rank(best)) {
+      best = String(entry.severity);
+    }
+  }
+  return best;
+}
+
+/**
+ * The revisit trigger a "no" to this concern gets unless the user picks another (G28):
+ * the first `severity_when` entry, in file order, that doesn't match the profile yet and
+ * would make the concern more severe than it is now. "No e2e tests" thus comes back when
+ * the project grows into the profile that makes them matter. Null when no entry would.
+ * @param {Data} concern
+ * @param {Data | null | undefined} profile
+ * @returns {{ profile: Data } | null}
+ */
+export function defaultRevisit(concern, profile) {
+  const now = rank(effectiveSeverity(concern, profile));
+  for (const entry of Array.isArray(concern.severity_when) ? concern.severity_when : []) {
+    if (!isMap(entry) || !hasConditions(entry.when) || profileMatches(entry.when, profile)) continue;
+    if (rank(entry.severity) > now) return { profile: structuredClone(/** @type {Data} */ (entry.when)) };
+  }
+  return null;
 }
