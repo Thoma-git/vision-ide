@@ -274,12 +274,11 @@ The logic for roll-up, frontier, critical path, edge lifting and chains lives in
 | `server.json` | server | pid, port, token, URL, started, skill version. Mode 0600: it holds the token itself, so a second `serve` can print the same URL. The token keeps other web pages out; programs running as the user can read the repo anyway |
 | `server.log` | server | the background server's output, from its last start |
 | `serve.lock` | serve | makes two `serve` commands started at once share one server |
-| `events.jsonl` | server | every UI event (§6) |
+| `events.jsonl` | server | every UI event, with the server's `result` and one-line `summary` (§6.1–6.2) |
 | `agent.json` | server (`ack` when no server runs) | `handled` seq, listener count, the status `say --status` declared, the "needs you" banner, the derived status, when it last changed (§6.4) |
 | `chat.jsonl` | server | `{ts, from: user\|agent, node?, text}` per line: user messages and `say` posts |
 | `exec.json` | server/CLI | claims, in-progress/review, worktree, session id, live cost (G14) |
 | `approvals.json` | server | approved command hashes (G21) |
-| `pending-summary.json` | server | mechanical changes since the last wake (G24) |
 | `write.lock` | patch | lock file (§5.3) |
 
 ### 4.7 `signals.jsonl` (G13)
@@ -528,8 +527,12 @@ The page sends `POST /api/events` with `[{type, node?, payload, batch?}]`. The s
 stamps the fields and appends:
 
 ```json
-{"seq":43,"ts":"2026-12-17T10:01:02.123Z","type":"answer","batch":"b7","wake":true,"node":"backend-auth","payload":{…}}
+{"seq":43,"ts":"2026-12-17T10:01:02.123Z","type":"answer","batch":"b7","wake":true,"payload":{…},"result":{"decision":"d-20261217-k3f9"}}
+{"seq":44,"ts":"…","type":"node-move","wake":false,"node":"threat-model","payload":{"parent":"backend-auth"},"summary":"moved threat-model under backend-auth"}
 ```
+
+`result` holds what the server created (a decision or node id); `summary` is the line
+`pending` shows for an event that doesn't wake the agent (§6.2).
 
 ### 6.2 Event types
 
@@ -543,7 +546,38 @@ stamps the fields and appends:
 | `approve-command` | no | add the hash to approvals.json (G21) |
 | `thumb` | no | append to signals.jsonl |
 
-Mechanical events are added to `pending-summary.json` and reported at the next wake.
+**How the server applies them** (`scripts/lib/server/mechanical.js`, G24):
+
+- The answers and mechanical edits of one send become **one patch**. It is built under
+  the write lock from the files as they are then, and goes through the same validated
+  path as `vi patch` (§5.2). If any event is invalid, or the patch would add an error,
+  **nothing is written and nothing is logged**, not even a chat message in the same send.
+  The page gets `{ok: false, error, errors: [{event, rule, message, file?}]}`: status 409
+  for `expect-mismatch` (reload and retry), 503 for `lock-timeout`, 400 otherwise.
+- On success the events are logged with their `result` and `summary`, the page's
+  answer carries `results` (one per event: `{decision}`, `{node}` or null), and a `state`
+  frame goes out at once.
+- There is no separate summary file: `pending` reads the summaries of the events after
+  `handled`, so the summary and the acknowledgement can't drift apart.
+
+**Payloads** (unknown keys are refused, so a page bug shows up at once):
+
+| Type | `node` | `payload` | Server writes |
+|---|---|---|---|
+| `answer` | – | `{question, option?, note?}`: an option key, free text, or both | the question: `status: answered`, `answer: {option?, note?, at}`, `decision`; a new decision (title = the option's label or the note's first line, `chosen`, `alternatives` = the other labels, `nodes` = the question's node, `source` = the question, body = the note); the node's `decisions` list. Answering again supersedes the earlier decision |
+| `accept-suggestion`, `decline-suggestion` | – | `{question, note?}` (the note is the reason) | as `answer`, for a question with `source: concern:<id>`; the decision is `accepted` or `declined`, titled "Accepted: / Declined: <prompt>", with `concerns: [<id>]` |
+| `node-create` | – | `{title, parent}` or `{title, graph}` for a top-level node; optional `id` | a `fog` node. Without an id, one is made from the title that no node and no sibling folder uses (`threat-model`, then `threat-model-2`, …) |
+| `node-move` | the node | `{parent: id \| null, expect?}` | the move (§5.2) |
+| `node-rename` | the node | `{title, expect?}` | the title (not the folder) |
+| `node-edit` | the node | `{summary?, body?, expect?}`; an empty or null summary removes it | the text |
+| `thumb` | optional | `{value: 1 \| -1, note?, skill?, step?}` | a line in `signals.jsonl` (§4.7) |
+| `approve-command` | – | free | nothing yet: approvals come with execution (Phase 4, G21) |
+
+`expect` is the content hash the page read (`/api/state` gives one per node and record):
+an edit to something that changed since is refused with 409 rather than overwriting it.
+Summaries look like `moved threat-model under backend-auth`, `renamed auth to "Login"`,
+`edited the summary of auth`, `created rate-limiting ("Rate limiting") under auth`,
+`declined e2e-tests (d-20261217-7qma)`, `thumb down @auth: "too vague"`.
 
 ### 6.3 The commands the loop uses
 
@@ -566,9 +600,10 @@ down; `listen`, `say` and `notify` need it.
   since last wake: moved threat-model under backend-auth; declined e2e-tests (d-20261217-7qma)
   when handled: vi ack 45
   ```
-  With nothing new: `nothing pending (handled up to #45)`. `--json` gives the full
-  objects. (Phase 0 T0.7 summarizes mechanical events by type, e.g. `node-move×2`; the
-  `⇒ decision` links and the summary text above come with `pending-summary.json` in T0.8.)
+  The "since last wake" line joins the summaries of the events that don't wake the
+  agent. Only a node's last move and last rename are kept, and repeats are counted
+  (`thumb up @auth×2`). With nothing new: `nothing pending (handled up to #45)`. `--json`
+  gives the full objects.
 - `vi ack <seq>`: sets `handled` (it never goes back, and `seq` can't pass the last
   event). It clears a declared status and the banner, so the agent shows as waiting.
 - `vi say [--status working|waiting] [--node id] [--file f] [text…]`: posts markdown (at
@@ -614,9 +649,9 @@ and passes the checks in §11.
 | Route | Body → answer |
 |---|---|
 | `GET /api/health` | `{ok, pid, version}` |
-| `GET /api/state` | the whole model |
-| `GET /api/stream` | SSE. Frames: `hello` `{version, seq, agent, pending}`; `state` `{version}` (files changed); `events` `{seq, events: [{seq, type, wake, node}]}`; `chat` `[{seq?, ts, from, node?, text}]`; `agent` (the status snapshot). A comment line every 25 s keeps it open |
-| `POST /api/events` | `[{type, node?, payload, batch?}]` (§6.1) → `{ok, seqs}` |
+| `GET /api/state` | the whole model; every node and record carries its content `hash` (for `expect`) |
+| `GET /api/stream` | SSE. Frames: `hello` `{version, seq, agent, pending}`; `state` `{version}` (files changed); `events` `{seq, events: [{seq, type, wake, node, result?, summary?}]}`; `chat` `[{seq?, ts, from, node?, text}]`; `agent` (the status snapshot). A comment line every 25 s keeps it open |
+| `POST /api/events` | `[{type, node?, payload, batch?}]` (§6.1) → `{ok, seqs, results}`, or an error that changed nothing (§6.2) |
 | `GET /api/agent` | `{status, handled, listeners, declared, banner, updated}` |
 | `POST /api/agent/ack` | `{seq}` → `{ok, …status snapshot}` |
 | `POST /api/agent/say` | `{text, node?, status?}` → `{ok, status}` |

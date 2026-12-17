@@ -35,7 +35,7 @@ export function formatPending(events, handled) {
   if (!events.length) return `nothing pending (handled up to #${handled})\n`;
   const lines = events.filter((e) => e.wake).map(describe);
   const quiet = events.filter((e) => !e.wake);
-  if (quiet.length) lines.push(`since last wake: ${countTypes(quiet)}`);
+  if (quiet.length) lines.push(`since last wake: ${summarize(quiet)}`);
   lines.push(`when handled: vision-ide ack ${events[events.length - 1].seq}`);
   return `${lines.join('\n')}\n`;
 }
@@ -46,10 +46,35 @@ function describe(e) {
   const p = e.payload ?? {};
   if (e.type === 'chat') return `#${e.seq} chat${at}: ${JSON.stringify(p.text)}`;
   if (e.type === 'answer') {
-    const note = typeof p.note === 'string' && p.note ? ` (note: ${JSON.stringify(p.note)})` : '';
-    return `#${e.seq} answer ${String(p.question ?? '?')} → ${String(p.option ?? '(free text)')}${note}`;
+    const note = typeof p.note === 'string' && p.note ? p.note : '';
+    const what = p.option !== undefined ? `${String(p.option)}${note ? ` (note: ${JSON.stringify(note)})` : ''}` : JSON.stringify(note);
+    const decision = e.result?.decision ? ` ⇒ ${e.result.decision}` : '';
+    return `#${e.seq} answer ${String(p.question ?? '?')} → ${what}${decision}`;
   }
   return `#${e.seq} ${e.type}${at}${Object.keys(p).length ? ` ${JSON.stringify(p)}` : ''}`;
+}
+
+/** Only the last move and the last rename of a node matter. */
+const LAST_WINS = new Set(['node-move', 'node-rename']);
+
+/**
+ * The "since last wake" line: each mechanical edit's summary, in order. A node's last move
+ * and last rename stand for the earlier ones; repeats are counted (`thumb up @auth×2`).
+ * @param {StoredEvent[]} events  events that don't wake the agent
+ * @returns {string}
+ */
+function summarize(events) {
+  /** @type {Map<string, string>} */
+  const byKey = new Map();
+  for (const e of events) {
+    const key = LAST_WINS.has(e.type) && e.node ? `${e.type}:${e.node}` : `#${e.seq}`;
+    byKey.delete(key);
+    byKey.set(key, e.summary ?? `${e.type}${e.node ? ` @${e.node}` : ''}`);
+  }
+  /** @type {Map<string, number>} */
+  const counts = new Map();
+  for (const text of byKey.values()) counts.set(text, (counts.get(text) ?? 0) + 1);
+  return [...counts].map(([text, n]) => (n > 1 ? `${text}×${n}` : text)).join('; ');
 }
 
 /**

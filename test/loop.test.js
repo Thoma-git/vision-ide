@@ -10,39 +10,23 @@ import { spawn, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { makeVisionDir } from './helpers.js';
-import { baseModel, toFiles } from './model.js';
-import { CLI, bearer, cli, http, openStream, post, serve, serverInfo, waitFor } from './server-helpers.js';
-
-/** @typedef {import('../skills/vision-ide/scripts/lib/server/runtime.js').ServerInfo} ServerInfo */
-
-/**
- * Run `listen` in the background, as the Monitor would.
- * @param {import('node:test').TestContext} t @param {string} root
- */
-function startListen(t, root) {
-  const child = spawn(process.execPath, [CLI, 'listen', '--dir', root], { stdio: ['ignore', 'pipe', 'pipe'] });
-  let out = '';
-  child.stdout.on('data', (d) => { out += d; });
-  t.after(() => child.kill('SIGKILL'));
-  return { child, lines: () => out.split('\n').filter(Boolean) };
-}
-
-/** @param {ServerInfo} info @returns {Promise<any>} */
-const agent = async (info) => JSON.parse((await http(info, { path: '/api/agent', headers: bearer(info) })).text);
-/** @param {number} ms */
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+import { baseModel, Q1, Q2, toFiles } from './model.js';
+import { agent, CLI, cli, openStream, post, serve, serverInfo, sleep, startListen, waitFor } from './server-helpers.js';
 
 const CHAT = { type: 'chat', node: 'auth', payload: { text: 'can we use passkeys?' } };
-/** @param {string} q @param {string} option */
-const ANSWER = (q, option) => ({ type: 'answer', batch: 'b1', payload: { question: q, option } });
+/** Q1 offers A and B and is answered A; Q2 has no options, so it takes free text. */
+const ANSWER1 = { type: 'answer', batch: 'b1', payload: { question: Q1, option: 'B' } };
+const ANSWER2 = { type: 'answer', batch: 'b1', payload: { question: Q2, note: '5 tries a minute' } };
 const MOVE = { type: 'node-move', node: 'threat-model', payload: { parent: 'design' } };
+/** @param {import('./server-helpers.js').Reply} reply @returns {string[]} the decision ids the answers created */
+const decisions = (reply) => JSON.parse(reply.text).results.filter(Boolean).map((/** @type {any} */ r) => r.decision);
 
 test('a batch of 3 waking events yields exactly one listen line; mechanical events yield none', async (t) => {
   const { root, info } = serve(t);
   const listen = startListen(t, root);
   await waitFor(async () => (await agent(info)).listeners === 1, 3000, 'the listener to connect');
 
-  await post(info, [CHAT, ANSWER('q-20261217-x2pd', 'A'), ANSWER('q-20261217-aa01', 'B'), MOVE]);
+  await post(info, [CHAT, ANSWER1, ANSWER2, MOVE]);
   await sleep(1200);
   assert.deepEqual(listen.lines(), ['vision-ide: 3 new (chat, answer×2) → run: vision-ide pending']);
 
@@ -58,16 +42,16 @@ test('a batch of 3 waking events yields exactly one listen line; mechanical even
 
 test('pending lists what is not acknowledged; after ack it prints only the empty-state line', async (t) => {
   const { root, info } = serve(t);
-  await post(info, [CHAT, ANSWER('q-20261217-x2pd', 'A'), MOVE]);
-  await post(info, { type: 'answer', payload: { question: 'q-20261217-aa01', option: 'B', note: 'later' } });
+  const [d1] = decisions(await post(info, [CHAT, { ...ANSWER1, payload: { ...ANSWER1.payload, note: 'we run Redis already' } }, MOVE]));
+  const [d2] = decisions(await post(info, ANSWER2));
 
   const r = cli('pending', '--dir', root);
   assert.equal(r.status, 0);
   assert.equal(r.stdout, [
     '#1 chat @auth: "can we use passkeys?"',
-    '#2 answer q-20261217-x2pd → A',
-    '#4 answer q-20261217-aa01 → B (note: "later")',
-    'since last wake: node-move',
+    `#2 answer ${Q1} → B (note: "we run Redis already") ⇒ ${d1}`,
+    `#4 answer ${Q2} → "5 tries a minute" ⇒ ${d2}`,
+    'since last wake: moved threat-model under design',
     'when handled: vision-ide ack 4',
     '',
   ].join('\n'));
@@ -84,7 +68,7 @@ test('after the server is killed and restarted, unacknowledged events are replay
   const { root, visionDir, info } = serve(t);
   const before = startListen(t, root);
   await waitFor(async () => (await agent(info)).listeners === 1, 3000, 'the listener');
-  await post(info, [CHAT, ANSWER('q-20261217-x2pd', 'A'), ANSWER('q-20261217-aa01', 'B')]);
+  const [d1, d2] = decisions(await post(info, [CHAT, ANSWER1, ANSWER2]));
   await waitFor(() => before.lines().length === 1, 3000, 'the wake line');
   cli('ack', '1', '--dir', root);
 
@@ -102,7 +86,7 @@ test('after the server is killed and restarted, unacknowledged events are replay
   t.after(() => process.kill(next.pid, 'SIGKILL'));
   assert.notEqual(next.port, info.port);
 
-  assert.match(cli('pending', '--dir', root).stdout, /^#2 answer q-20261217-x2pd → A\n#3 answer q-20261217-aa01 → B\nwhen handled: vision-ide ack 3\n$/);
+  assert.equal(cli('pending', '--dir', root).stdout, `#2 answer ${Q1} → B ⇒ ${d1}\n#3 answer ${Q2} → "5 tries a minute" ⇒ ${d2}\nwhen handled: vision-ide ack 3\n`);
   const fresh = startListen(t, root); // e.g. after /clear: the Monitor is armed again
   await waitFor(() => fresh.lines().length === 1, 3000, 'the replayed wake line');
   assert.deepEqual(fresh.lines(), ['vision-ide: 2 new (answer×2) → run: vision-ide pending']);

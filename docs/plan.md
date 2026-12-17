@@ -124,7 +124,8 @@ T0.1 ─► T0.2 ─► T0.3 ─► T0.4 ─┬─► T0.5
 
 ### T0.8 Mechanical edits (G24; design §6.2)
 - The server applies non-waking events through the patch library under the lock and
-  writes `pending-summary.json`.
+  stores a one-line summary with each of them in `events.jsonl` (this replaced the
+  planned `pending-summary.json`, which would have repeated the event log).
 - Answers and suggestion responses write question status and decision records.
 - **Accept:**
   - a `node-move` event changes the files and prints no `listen` line;

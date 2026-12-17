@@ -5,8 +5,8 @@
  * The page posts events; the server checks their shape, stamps `seq` (consecutive, also
  * across restarts), `ts` and `wake`, and appends one JSON line per event. Chat messages
  * also go to runtime/chat.jsonl, which the page shows as the conversation. What the
- * server does *first* for some types (mark a question answered, apply a mechanical edit)
- * comes with T0.8.
+ * server does first for some types (write a decision, apply a mechanical edit) is in
+ * mechanical.js; its `result` and `summary` are stored with the event.
  */
 import { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, readFileSync, readSync } from 'node:fs';
 import { join } from 'node:path';
@@ -37,7 +37,8 @@ export const EVENT_TYPES = Object.freeze({
 });
 
 /** @typedef {{ type: string, node?: string, payload?: Record<string, unknown>, batch?: string }} EventInput */
-/** @typedef {EventInput & { seq: number, ts: string, wake: boolean }} StoredEvent */
+/** @typedef {import('./mechanical.js').Effect} Effect */
+/** @typedef {EventInput & Effect & { seq: number, ts: string, wake: boolean }} StoredEvent */
 
 /** @param {unknown} v @returns {v is Record<string, unknown>} */
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -76,12 +77,17 @@ export class EventLog {
   /**
    * Stamp and append events. One process appends, so seq numbers are consecutive.
    * @param {EventInput[]} events
+   * @param {Effect[]} [effects]  what the server did for each event (mechanical.js)
    * @param {Date} [now]
    * @returns {StoredEvent[]}
    */
-  append(events, now = new Date()) {
+  append(events, effects = [], now = new Date()) {
     const ts = now.toISOString();
-    const stored = events.map((e) => ({ seq: ++this.seq, ts, type: e.type, wake: EVENT_TYPES[/** @type {keyof typeof EVENT_TYPES} */ (e.type)], ...(e.batch ? { batch: e.batch } : {}), ...(e.node ? { node: e.node } : {}), ...(e.payload ? { payload: e.payload } : {}) }));
+    const stored = events.map((e, i) => ({
+      seq: ++this.seq, ts, type: e.type, wake: EVENT_TYPES[/** @type {keyof typeof EVENT_TYPES} */ (e.type)],
+      ...(e.batch ? { batch: e.batch } : {}), ...(e.node ? { node: e.node } : {}), ...(e.payload ? { payload: e.payload } : {}),
+      ...(effects[i]?.result ? { result: effects[i].result } : {}), ...(effects[i]?.summary ? { summary: effects[i].summary } : {}),
+    }));
     appendFileSync(this.path, stored.map((e) => `${JSON.stringify(e)}\n`).join(''));
     const chat = stored.filter((e) => e.type === 'chat').map((e) => ({ seq: e.seq, ts: e.ts, from: 'user', ...(e.node ? { node: e.node } : {}), text: e.payload?.text }));
     if (chat.length) appendFileSync(this.chatPath, chat.map((c) => `${JSON.stringify(c)}\n`).join(''));

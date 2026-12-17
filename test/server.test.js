@@ -144,9 +144,9 @@ test('static files are served; paths outside the asset folders are not', async (
 
 test('events get consecutive seq numbers, also across a restart; chat goes to chat.jsonl', async (t) => {
   const { root, visionDir, info } = serve(t);
-  const first = await post(info, [{ type: 'chat', node: 'auth', payload: { text: 'can we use passkeys?' } }, { type: 'thumb', payload: { up: true } }]);
-  assert.deepEqual(JSON.parse(first.text), { ok: true, seqs: [1, 2] });
-  assert.deepEqual(JSON.parse((await post(info, { type: 'answer', batch: 'b1', payload: { question: 'q-20261217-aa01', option: 'A' } })).text).seqs, [3]);
+  const first = await post(info, [{ type: 'chat', node: 'auth', payload: { text: 'can we use passkeys?' } }, { type: 'thumb', payload: { value: 1 } }]);
+  assert.deepEqual(JSON.parse(first.text), { ok: true, seqs: [1, 2], results: [null, null] });
+  assert.deepEqual(JSON.parse((await post(info, { type: 'answer', batch: 'b1', payload: { question: 'q-20261217-aa01', note: 'yes' } })).text).seqs, [3]);
 
   const lines = readFileSync(join(visionDir, 'runtime', 'events.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   assert.deepEqual(lines.map((e) => [e.seq, e.type, e.wake]), [[1, 'chat', true], [2, 'thumb', false], [3, 'answer', true]]);
@@ -169,9 +169,9 @@ test('editing a node file pushes an SSE state update within 1 s; runtime files d
   assert.equal(hello?.data.version, 1);
   assert.equal(hello?.data.seq, 0);
 
-  // Writing an event changes runtime/ only: an `events` frame, but no `state` frame.
+  // A thumb changes runtime/ and signals.jsonl only: an `events` frame, but no `state` frame.
   const from = stream.frames.length;
-  await post(info, { type: 'thumb' });
+  await post(info, { type: 'thumb', payload: { value: 1 } });
   assert.ok(await stream.next('events', 1000, from));
   assert.equal(await stream.next('state', 400, from), null);
 

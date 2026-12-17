@@ -9,7 +9,7 @@
  * they are counted in `preexisting`.
  *
  * Everything runs under runtime/write.lock. The CLI (`vision-ide patch`) and the
- * server's mechanical edits (T0.8) both call applyPatch.
+ * server's mechanical edits (lib/server/mechanical.js) both go through it.
  */
 import { createHash } from 'node:crypto';
 import { ARCHIVE_DIR, buildIndex, descendants, NODE_FILE, PROFILE_FILE } from './index.js';
@@ -119,9 +119,36 @@ const rejected = (errors, extra = {}) => ({
  * @returns {Promise<PatchResult>}
  */
 export async function applyPatch(visionDir, patch, options = {}) {
+  return locked(visionDir, options, (tree) => planPatch(visionDir, tree, patch, options));
+}
+
+/**
+ * Like applyPatch, but the patch is built under the lock, from the project as it is then.
+ * The server uses it for page events, whose ops depend on what the files say (design §6.2).
+ * @param {string} visionDir
+ * @param {(index: ProjectIndex) => { patch: unknown } | { errors: PatchIssue[] }} build
+ * @param {PatchOptions} [options]
+ * @returns {Promise<PatchResult>}
+ */
+export async function applyPatchWith(visionDir, build, options = {}) {
+  return locked(visionDir, options, (tree) => {
+    const built = build(buildIndex(visionDir, tree));
+    if ('errors' in built) return { result: rejected(built.errors), changes: null };
+    return planPatch(visionDir, tree, built.patch, options);
+  });
+}
+
+/**
+ * Plan under the write lock, then write unless the plan failed or `check` is set.
+ * @param {string} visionDir
+ * @param {PatchOptions} options
+ * @param {(tree: Tree) => { result: PatchResult, changes: Changes | null }} plan
+ * @returns {Promise<PatchResult>}
+ */
+async function locked(visionDir, options, plan) {
   try {
     return await withWriteLock(visionDir, () => {
-      const { result, changes } = planPatch(visionDir, diskTree(visionDir), patch, options);
+      const { result, changes } = plan(diskTree(visionDir));
       if (!result.ok || options.check || !changes) return result;
       commit(visionDir, changes);
       return { ...result, applied: true };

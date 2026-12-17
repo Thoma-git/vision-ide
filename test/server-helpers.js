@@ -2,10 +2,10 @@
 // Helpers for tests that run real servers: start one through the CLI, talk HTTP to it,
 // follow its event stream.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { request } from 'node:http';
-import { dirname, join } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeVisionDir } from './helpers.js';
 import { baseModel, toFiles } from './model.js';
@@ -24,9 +24,10 @@ export const serverInfo = (visionDir) => JSON.parse(readFileSync(join(visionDir,
 /**
  * A project with a running server; the server is killed when the test ends.
  * @param {import('node:test').TestContext} t
+ * @param {Record<string, string>} [files]  the project (default: the shared base model)
  */
-export function serve(t) {
-  const visionDir = makeVisionDir(t, toFiles(baseModel()));
+export function serve(t, files = toFiles(baseModel())) {
+  const visionDir = makeVisionDir(t, files);
   const root = dirname(visionDir);
   const r = cli('serve', '--no-open', '--dir', root);
   assert.equal(r.status, 0, r.stdout + r.stderr);
@@ -127,3 +128,37 @@ export async function waitFor(check, timeoutMs = 3000, what = 'the condition') {
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
 }
+
+/**
+ * Every file of the project except runtime/, path → content: to show nothing changed.
+ * @param {string} visionDir
+ * @returns {Record<string, string>}
+ */
+export function snapshot(visionDir) {
+  /** @type {Record<string, string>} */
+  const out = {};
+  for (const rel of readdirSync(visionDir, { recursive: true, encoding: 'utf8' }).sort()) {
+    const path = join(visionDir, rel);
+    if (rel === 'runtime' || rel.startsWith(`runtime${sep}`) || !statSync(path).isFile()) continue;
+    out[rel.split(sep).join('/')] = readFileSync(path, 'utf8');
+  }
+  return out;
+}
+
+/**
+ * Run `listen` in the background, as the Monitor would; killed when the test ends.
+ * @param {import('node:test').TestContext} t @param {string} root
+ */
+export function startListen(t, root) {
+  const child = spawn(process.execPath, [CLI, 'listen', '--dir', root], { stdio: ['ignore', 'pipe', 'pipe'] });
+  let out = '';
+  child.stdout.on('data', (d) => { out += d; });
+  t.after(() => child.kill('SIGKILL'));
+  return { child, lines: () => out.split('\n').filter(Boolean) };
+}
+
+/** The agent status, from the server. @param {ServerInfo} info @returns {Promise<any>} */
+export const agent = async (info) => JSON.parse((await http(info, { path: '/api/agent', headers: bearer(info) })).text);
+
+/** @param {number} ms */
+export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));

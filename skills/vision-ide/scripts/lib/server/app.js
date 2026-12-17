@@ -9,7 +9,8 @@
  *   GET  /api/state    the whole model as JSON
  *   GET  /api/stream   server-sent events: hello, state (files changed), events, chat,
  *                      agent; `?client=listen` marks the connection as the agent's listener
- *   POST /api/events   events from the page, appended to runtime/events.jsonl
+ *   POST /api/events   events from the page: answers and mechanical edits are applied first
+ *                      (mechanical.js; all or nothing), then appended to runtime/events.jsonl
  *   GET  /api/agent    the agent's status (lib/server/agent.js)
  *   POST /api/agent/ack     {seq}: events up to seq are handled
  *   POST /api/agent/say     {text, node?, status?}: a chat message from the agent
@@ -27,10 +28,12 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { basename, dirname, extname, join, sep } from 'node:path';
 import { buildIndex } from '../index.js';
+import { contentHash } from '../patch.js';
 import { validateIndex } from '../validate.js';
 import { SKILL_DIR, skillVersion } from '../version.js';
 import { AgentState } from './agent.js';
 import { checkEvents, EventLog, readEvents } from './events.js';
+import { applyEvents, SIGNALS_FILE } from './mechanical.js';
 import { watchTree } from './watch.js';
 
 export const MAX_BODY = 1024 * 1024;
@@ -96,11 +99,19 @@ export async function startServer({ visionDir, token, port = 0, assetsDir = join
   /** Waking events the agent hasn't acknowledged: announced again to a new listener. */
   const unhandledWaking = () => readEvents(visionDir, agent.handled).filter((e) => e.wake).map(({ seq, type, node }) => ({ seq, type, node }));
 
-  const watcher = watchTree(visionDir, () => {
+  /** The files changed: drop the cached state and tell the pages to fetch it again. */
+  const stateChanged = () => {
     stateVersion++;
     stateCache = null;
     broadcast('state', { version: stateVersion });
-  }, { ignore: (rel) => rel === 'runtime' || rel.startsWith('runtime/'), poll: pollWatch });
+  };
+  // A mechanical edit calls stateChanged at once, so the page that sent it can fetch the new
+  // state right away; the watcher catches every other change (the agent's patches, hand
+  // edits, git). signals.jsonl is not part of the state.
+  const watcher = watchTree(visionDir, stateChanged, {
+    ignore: (rel) => rel === 'runtime' || rel.startsWith('runtime/') || rel === SIGNALS_FILE,
+    poll: pollWatch,
+  });
   const heartbeat = setInterval(() => {
     for (const res of clients) res.write(': ping\n\n');
   }, HEARTBEAT_MS);
@@ -178,8 +189,14 @@ export async function startServer({ visionDir, token, port = 0, assetsDir = join
       if (url.pathname === '/api/events') {
         const checked = checkEvents(body.value);
         if ('error' in checked) return json(res, 400, { ok: false, error: checked.error });
-        const stored = log.append(checked.events);
-        broadcast('events', { seq: log.seq, events: stored.map(({ seq, type, wake, node }) => ({ seq, type, wake, node })) });
+        const applied = await applyEvents(visionDir, checked.events);
+        if (!applied.ok) return json(res, applied.status, { ok: false, error: applied.error, errors: applied.errors });
+        if (applied.changed) stateChanged();
+        const stored = log.append(checked.events, applied.effects);
+        broadcast('events', {
+          seq: log.seq,
+          events: stored.map(({ seq, type, wake, node, result, summary }) => ({ seq, type, wake, node, ...(result ? { result } : {}), ...(summary ? { summary } : {}) })),
+        });
         const chat = stored.filter((e) => e.type === 'chat');
         if (chat.length) broadcast('chat', chat.map((e) => ({ seq: e.seq, ts: e.ts, from: 'user', node: e.node, text: e.payload?.text })));
         const waking = stored.filter((e) => e.wake);
@@ -187,7 +204,7 @@ export async function startServer({ visionDir, token, port = 0, assetsDir = join
           agent.woke(waking[waking.length - 1].seq);
           agentChanged();
         }
-        return json(res, 200, { ok: true, seqs: stored.map((e) => e.seq) });
+        return json(res, 200, { ok: true, seqs: stored.map((e) => e.seq), results: applied.effects.map((e) => e.result ?? null) });
       }
       const v = /** @type {Record<string, unknown>} */ (body.value ?? {});
       if (url.pathname === '/api/agent/ack') {
@@ -288,8 +305,9 @@ export function buildState(visionDir, version) {
     project: basename(dirname(visionDir)),
     profile: index.profile && { data: index.profile.data, body: index.profile.body },
     roots: index.roots,
-    nodes: [...index.nodes.values()].map(({ id, graph, dir, parent, children, depth, data, body }) => ({ id, graph, dir, parent, children, depth, data, body })),
-    records: [...index.records.values()].map(({ id, kind, file, data, body }) => ({ id, kind, file, data, body })),
+    // `hash` is what the page sends back as payload.expect with an edit (design §6.2)
+    nodes: [...index.nodes.values()].map(({ id, graph, dir, file, parent, children, depth, data, body }) => ({ id, graph, dir, parent, children, depth, data, body, hash: contentHash(index.tree.readBytes(file)) })),
+    records: [...index.records.values()].map(({ id, kind, file, data, body }) => ({ id, kind, file, data, body, hash: contentHash(index.tree.readBytes(file)) })),
     archived: [...index.archived.keys()],
     workflows: index.workflows.map(({ file, data }) => ({ file, data })),
     validation: validateIndex(index),
