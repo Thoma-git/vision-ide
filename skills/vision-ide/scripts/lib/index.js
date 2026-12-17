@@ -8,7 +8,8 @@
  * - Records: the `*.md` files directly in `decisions/`, `questions/` and `research/`.
  * - Archived records: only the ids in the file names under `archive/`, so references to
  *   them stay valid. Their content is never read (design §4.1, §5.5).
- * - The profile (`project.md`) and the project's workflow overrides (`workflows/*.yaml`).
+ * - The profile (`project.md`), and the project's workflow and concern files
+ *   (`workflows/*.yaml`, `concerns/*.yaml`), which add to or replace the skill's own.
  *
  * The index never throws on bad content. Anything it can't make sense of becomes a
  * problem; validate (T0.3) reports problems together with its own checks.
@@ -48,7 +49,7 @@ import { diskTree } from './tree.js';
  */
 
 /**
- * @typedef {object} IndexedDoc        project.md or a workflow file
+ * @typedef {object} IndexedDoc        project.md, a workflow or a concern file
  * @property {string} file            relative to .vision-ide/
  * @property {Record<string, unknown>} data
  * @property {string} body            '' for plain YAML files
@@ -65,6 +66,7 @@ import { diskTree } from './tree.js';
  * @property {Map<string, string>} archived      archived record id → file under archive/
  * @property {IndexedDoc | null} profile         project.md, if present and readable
  * @property {IndexedDoc[]} workflows            workflows/*.yaml, by file name
+ * @property {IndexedDoc[]} concerns             concerns/*.yaml, by file name
  * @property {IndexProblem[]} problems
  * @property {Tree} tree                         what it was read from
  */
@@ -72,6 +74,7 @@ import { diskTree } from './tree.js';
 export const NODE_FILE = 'node.md';
 export const PROFILE_FILE = 'project.md';
 export const WORKFLOWS_DIR = 'workflows';
+export const CONCERNS_DIR = 'concerns';
 export const ARCHIVE_DIR = 'archive';
 
 /**
@@ -102,17 +105,19 @@ function readDoc(tree, rel, problems, { yaml = false } = {}) {
 export function buildIndex(visionDir, tree = diskTree(visionDir)) {
   /** @type {ProjectIndex} */
   const index = {
-    visionDir, nodes: new Map(), roots: { system: [], work: [] }, records: new Map(), archived: new Map(), profile: null, workflows: [], problems: [], tree,
+    visionDir, nodes: new Map(), roots: { system: [], work: [] }, records: new Map(), archived: new Map(), profile: null, workflows: [], concerns: [], problems: [], tree,
   };
 
   if (tree.isFile(PROFILE_FILE)) {
     const doc = readDoc(tree, PROFILE_FILE, index.problems);
     if (doc) index.profile = { file: PROFILE_FILE, ...doc };
   }
-  for (const name of tree.list(WORKFLOWS_DIR).filter((n) => n.endsWith('.yaml'))) {
-    const file = `${WORKFLOWS_DIR}/${name}`;
-    const doc = readDoc(tree, file, index.problems, { yaml: true });
-    if (doc) index.workflows.push({ file, ...doc });
+  for (const [dir, list] of /** @type {[string, IndexedDoc[]][]} */ ([[WORKFLOWS_DIR, index.workflows], [CONCERNS_DIR, index.concerns]])) {
+    for (const name of tree.list(dir).filter((n) => n.endsWith('.yaml'))) {
+      const file = `${dir}/${name}`;
+      const doc = readDoc(tree, file, index.problems, { yaml: true });
+      if (doc) list.push({ file, ...doc });
+    }
   }
 
   for (const graph of GRAPHS) walkGraph(index, graph, graph, null, 0);

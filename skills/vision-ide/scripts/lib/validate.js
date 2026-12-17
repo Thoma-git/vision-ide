@@ -12,8 +12,11 @@
 import { basename } from 'node:path';
 import { ancestors } from './index.js';
 import { isNodeId, isRecordId, parseRecordFileName, recordKindOf } from './ids.js';
-import { NODE, PROFILE, RECORD_DIRS, SCHEMAS, SYSTEM_EDGE_KINDS, WORK_EDGE_KINDS, WORKFLOW } from './schema.js';
-import { checkSteps, effectiveWorkflows } from './workflows.js';
+import { shippedConcerns } from './concerns.js';
+import {
+  CONCERN, DETECTOR_PARAMS, DETECTOR_REGEX_PARAMS, DETECTOR_TYPES, NODE, PROFILE, RECORD_DIRS, SCHEMAS, SYSTEM_EDGE_KINDS, WORK_EDGE_KINDS, WORKFLOW,
+} from './schema.js';
+import { checkSteps, effectiveWorkflows, SKILL_DIR } from './workflows.js';
 
 /** @typedef {import('./schema.js').FieldSpec} FieldSpec */
 /** @typedef {import('./index.js').ProjectIndex} ProjectIndex */
@@ -28,8 +31,10 @@ import { checkSteps, effectiveWorkflows } from './workflows.js';
  * @property {boolean} ok                  no errors (warnings allowed)
  * @property {Issue[]} errors
  * @property {Issue[]} warnings
- * @property {{ system: number, work: number, decisions: number, questions: number, research: number, workflows: number }} stats
+ * @property {{ system: number, work: number, decisions: number, questions: number, research: number, workflows: number, concerns: number }} stats
  */
+
+/** @typedef {{ skillDir?: string }} ValidateOptions  skillDir: where the shipped workflows and concerns are (tests) */
 
 /** Thresholds for the softer rules (design §4.5, §4.8). */
 export const LIMITS = Object.freeze({ summarySentences: 2, wideLeafTouches: 4, levelSize: 40 });
@@ -45,6 +50,7 @@ const FORMATS = {
   'decision-id': { test: (v) => isRecordId(v, 'decision'), name: 'decision id (d-yyyymmdd-xxxx)' },
   'question-id': { test: (v) => isRecordId(v, 'question'), name: 'question id (q-yyyymmdd-xxxx)' },
   'research-id': { test: (v) => isRecordId(v, 'research'), name: 'research id (r-yyyymmdd-xxxx)' },
+  slug: { test: isNodeId, name: 'slug (lowercase letters, digits and single hyphens)' },
 };
 
 /** @param {unknown} v @returns {v is Record<string, unknown>} */
@@ -178,9 +184,10 @@ function checkFields(obj, fields, path, report) {
 /**
  * Validate a whole project model.
  * @param {ProjectIndex} index
+ * @param {ValidateOptions} [options]
  * @returns {ValidationResult}
  */
-export function validateIndex(index) {
+export function validateIndex(index, { skillDir = SKILL_DIR } = {}) {
   /** @type {Issue[]} */
   const issues = index.problems.map((p) => ({ severity: /** @type {const} */ ('error'), ...p }));
 
@@ -189,7 +196,8 @@ export function validateIndex(index) {
   checkCycles(index, issues);
   for (const record of index.records.values()) checkRecord(index, record, issues);
   checkProfile(index, issues);
-  checkWorkflows(index, issues);
+  checkWorkflows(index, issues, skillDir);
+  checkConcerns(index, issues, skillDir);
 
   /** @param {Issue} a @param {Issue} b */
   const order = (a, b) => a.file.localeCompare(b.file) || a.rule.localeCompare(b.rule) || a.message.localeCompare(b.message);
@@ -208,6 +216,7 @@ export function validateIndex(index) {
       questions: records.filter((r) => r.kind === 'question').length,
       research: records.filter((r) => r.kind === 'research').length,
       workflows: index.workflows.length,
+      concerns: index.concerns.length,
     },
   };
 }
@@ -550,8 +559,9 @@ function checkProfile(index, issues) {
 /**
  * @param {ProjectIndex} index
  * @param {Issue[]} issues
+ * @param {string} skillDir
  */
-function checkWorkflows(index, issues) {
+function checkWorkflows(index, issues, skillDir) {
   /** @type {Map<string, string>} */
   const byId = new Map();
   /** @type {Set<string> | undefined} */
@@ -575,8 +585,80 @@ function checkWorkflows(index, issues) {
     }
     // A step's `do` names a section of the shipped reference with this id, or another
     // workflow (lib/workflows.js).
-    ids ??= new Set(effectiveWorkflows(index).keys());
-    for (const p of checkSteps(id, wf.data.steps, ids)) error(p.rule, p.message);
+    ids ??= new Set(effectiveWorkflows(index, skillDir).keys());
+    for (const p of checkSteps(id, wf.data.steps, ids, skillDir)) error(p.rule, p.message);
+  }
+}
+
+// ---- concerns (design §8.1) ---------------------------------------------------------------
+
+/** A file that turns a concern off needs only its id and the decision (checked below). */
+const CONCERN_OFF_FIELDS = Object.freeze(Object.fromEntries(Object.entries(CONCERN.fields)
+  .map(([key, spec]) => [key, key === 'id' ? spec : { ...spec, required: false }])));
+
+/** @type {FieldSpec} */
+const DETECTOR_TYPE = { type: 'enum', values: DETECTOR_TYPES, required: true };
+
+/**
+ * The checks on one concern file that need nothing else from the project: the schema,
+ * each detector's parameters for its type, and the regular expressions. A test runs it on
+ * the shipped library.
+ * @param {Record<string, unknown>} data
+ * @param {(rule: string, message: string) => void} error
+ */
+export function checkConcernData(data, error) {
+  checkFields(data, data.enabled === false ? CONCERN_OFF_FIELDS : CONCERN.fields, '', error);
+  if (!Array.isArray(data.detectors)) return;
+  data.detectors.forEach((det, i) => {
+    const path = `detectors[${i}]`;
+    if (!isMap(det)) return;
+    const type = /** @type {keyof typeof DETECTOR_PARAMS} */ (det.type);
+    const params = typeof type === 'string' && Object.hasOwn(DETECTOR_PARAMS, type) ? DETECTOR_PARAMS[type] : null;
+    if (!params) return checkValue(det.type ?? null, DETECTOR_TYPE, `${path}.type`, (rule, message) => error(det.type === undefined ? 'missing-field' : rule, det.type === undefined ? `${path}.type is required` : message));
+    checkFields(det, { type: DETECTOR_TYPE, ...params }, path, error);
+    for (const key of DETECTOR_REGEX_PARAMS) {
+      if (!(key in params) || typeof det[key] !== 'string') continue;
+      try {
+        new RegExp(/** @type {string} */ (det[key]));
+      } catch (err) {
+        error('bad-pattern', `${path}.${key} is not a regular expression JavaScript can read: ${/** @type {Error} */ (err).message}`);
+      }
+    }
+  });
+}
+
+/**
+ * @param {ProjectIndex} index
+ * @param {Issue[]} issues
+ * @param {string} skillDir
+ */
+function checkConcerns(index, issues, skillDir) {
+  /** @type {Map<string, string>} */
+  const byId = new Map();
+  /** @type {Set<string> | undefined} */
+  let shipped;
+  for (const doc of index.concerns) {
+    const error = reporter(issues, doc.file);
+    const d = doc.data;
+    checkConcernData(d, error);
+    const id = d.id;
+    if (typeof id !== 'string') continue;
+    if (basename(doc.file) !== `${id}.yaml`) error('filename-mismatch', `a concern file must be named after its id: ${id}.yaml`);
+    const other = byId.get(id);
+    if (other) error('duplicate-id', `concern id "${id}" is already used by ${other}`);
+    else byId.set(id, doc.file);
+    if (d.enabled === false) {
+      if (d.decision === undefined || d.decision === null || d.decision === '') {
+        error('disabled-without-decision', `turning "${id}" off needs the decision that says why (decision: d-…); record it first`);
+      }
+      checkRecordRef(index, d.decision, 'decision', 'decision', error);
+      shipped ??= new Set(shippedConcerns(skillDir).map((c) => c.id));
+      if (!shipped.has(id)) {
+        reporter(issues, doc.file, 'warning')('unknown-concern', `the skill has no concern "${id}" to turn off; check the id`);
+      }
+    } else {
+      checkRecordRef(index, d.decision, 'decision', 'decision', error);
+    }
   }
 }
 

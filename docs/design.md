@@ -340,13 +340,25 @@ rule, and a test fails if a rule has no case):
     under A waits for every leaf under B. The check runs in linear time on a two-layer
     graph, as described in the code.
 - **Records:**
-  - `filename-mismatch`: also covers workflow files.
+  - `filename-mismatch`: also covers workflow and concern files (`<id>.yaml`).
   - `wrong-folder`.
   - `answered-without-decision`.
   - `bad-recommended`: not one of the option keys.
   - `missing-superseded-by`.
   - `bad-revisit`: `revisit.profile` must use profile dimensions and their values.
-  - `duplicate-step`: in a workflow.
+- **Workflows** (§9.1):
+  - `duplicate-step`.
+  - `unknown-step-target`: a `do` that names neither a section of the shipped reference
+    nor another workflow.
+  - `missing-do`: a step with neither `do` nor `skills`.
+- **Concerns** (§8.1):
+  - the schema, with each detector checked against its type's parameters (§8.2);
+    `applies_when` and `severity_when.when` take the profile's enum dimensions and
+    `platforms` / `stack`, each a list of values;
+  - `bad-pattern`: a `pattern` or `matches` that JavaScript can't read as a regular
+    expression (no `(?i)`);
+  - `disabled-without-decision`: `enabled: false` without the decision that says why. A
+    file that turns a concern off needs only `id`, `enabled: false` and `decision`.
 
 **Warnings** (never block a patch):
 - `wide-leaf`: a leaf that touches more than 4 system nodes.
@@ -355,6 +367,8 @@ rule, and a test fails if a rule has no case):
 - `parent-ready`.
 - `crowded-level`: more than 40 nodes on one level.
 - `missing-profile`.
+- `unknown-concern`: a project file turns off a concern the skill doesn't ship (a typo,
+  most likely).
 
 Output: one line per issue (`error <file> [<rule>] <message>`) and a summary line, or
 `--json` for `{ok, errors, warnings, stats}`. Exit code 0 without errors, 1 otherwise.
@@ -717,8 +731,8 @@ Each detector returns `{state: present | absent | unknown, evidence: [string], c
 | `file_exists` | `path` (glob alternatives with `\|`) | |
 | `config_contains` | `file`, `pattern` (regex) | |
 | `ci_step` | `matches` (regex) | scans `.github/workflows/*`, `.gitlab-ci.yml`, … |
-| `code_pattern` | `glob`, `pattern`, `expect: present\|absent` | bounded scan, skips vendored folders |
-| `command_passes` | `cmd`, `timeout` | repo-defined commands need approval (G21) |
+| `code_pattern` | `glob`, `pattern`, optional `expect: present\|absent` | bounded scan, skips vendored folders |
+| `command_passes` | `cmd`, optional `timeout` (1–600 s) | every command needs approval, shipped or not (G21, §11) |
 | `graph_check` | `rule` (a **named** rule implemented in code) | e.g. `code-leaves-have-test-done-when` |
 | `decision_exists` | (implicit) | a non-revisit-due decision lists this concern |
 | `reviewer_rubric` | `rubric` | always `unknown` to the engine; the agent judges it in `review` |

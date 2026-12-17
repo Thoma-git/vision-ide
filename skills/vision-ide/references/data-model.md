@@ -122,11 +122,14 @@ Ops:
   - `workflow`: `set` holds the whole recipe (`id`, `when`, `steps`). It goes to
     `workflows/<id>.yaml` and replaces the shipped workflow with that id (`vi workflow <id>`
     shows the steps). Change only what the user asked for.
-- `update` with `id` (or `kind: profile`, or `kind: workflow` plus `id`): `set` (a value of `null` removes the field),
+  - `concern`: `set` holds a whole concern; it goes to `concerns/<id>.yaml` and replaces
+    the shipped concern with that id. To turn a concern off, record the decision and
+    create `id`, `enabled: false` and `decision: $d1` in the same patch.
+- `update` with `id` (or `kind: profile`, or `kind: workflow` / `concern` plus `id`): `set` (a value of `null` removes the field),
   `unset` (field names), `add` / `remove` (list items), `body` (replaces the whole body).
 - `move`: `id`, `parent` (null = top level), optional `folder`; the node keeps its graph.
-- `delete`: `id` (plus `kind: workflow` for a project workflow, which brings back the
-  shipped one); refused while it has children or is referenced. `cascade: true`
+- `delete`: `id` (plus `kind: workflow` or `concern` for a project file, which brings
+  back the shipped one); refused while it has children or is referenced. `cascade: true`
   deletes the subtree, drops the references and withdraws its open questions. Ask the
   user first.
 - `archive`: `id` of an expired research note or an answered or withdrawn question.

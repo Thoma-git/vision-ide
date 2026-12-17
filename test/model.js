@@ -4,7 +4,7 @@
 // with baseModel(), change one thing, and write it out with toFiles().
 import assert from 'node:assert/strict';
 import { serializeFrontmatterDoc, serializeYamlFile } from '../skills/vision-ide/scripts/lib/yaml-io.js';
-import { DECISION, NODE, PROFILE, QUESTION, RESEARCH, WORKFLOW } from '../skills/vision-ide/scripts/lib/schema.js';
+import { CONCERN, DECISION, NODE, PROFILE, QUESTION, RESEARCH, WORKFLOW } from '../skills/vision-ide/scripts/lib/schema.js';
 
 /** @typedef {import('../skills/vision-ide/scripts/lib/schema.js').RecordSchema} RecordSchema */
 /** @typedef {{ schema: RecordSchema, data: Record<string, any>, body: string }} Entry */
@@ -28,6 +28,7 @@ export const Q1F = `questions/${Q1}-session-storage.md`;
 export const Q2F = `questions/${Q2}-rate-limit.md`;
 export const RESF = `research/${RES}-animation-libraries.md`;
 export const WF = 'workflows/expand-node.yaml';
+export const CON = 'concerns/rate-limiting.yaml';
 
 /** @param {Record<string, any>} data @param {string} [body] @returns {Entry} */
 export const node = (data, body = '') => ({ schema: NODE, data, body });
@@ -45,6 +46,18 @@ export function baseModel() {
       schema: WORKFLOW,
       // Steps that name other workflows: they resolve without a reference of their own.
       data: { id: 'expand-node', when: 'user asks to break down a node', steps: [{ id: 'context', do: 'builtin/grill' }, { id: 'propose', do: 'builtin/init' }] },
+      body: '',
+    },
+    // A concern of the project's own (the skill ships none by this id).
+    [CON]: {
+      schema: CONCERN,
+      data: {
+        id: 'rate-limiting', title: 'Rate limiting', group: 'security', applies_when: { audience: ['public'] },
+        severity: 'medium', severity_when: [{ when: { data_sensitivity: ['personal', 'regulated'] }, severity: 'high' }],
+        cost_now: 'low', retrofit_cost: 'medium', reversibility: 'two-way', skip_risk: 'Brute force and scraping go unchecked.',
+        when_to_raise: ['init', 'expand', 'review'], sources: ['OWASP ASVS 5.0, V6.3'],
+        detectors: [{ type: 'code_pattern', glob: 'src/**/*.ts', pattern: 'rateLimit|express-rate-limit', expect: 'present' }, { type: 'decision_exists' }],
+      },
       body: '',
     },
     'system/app/node.md': node({ id: 'app', title: 'App', graph: 'system', status: 'sketched', summary: 'The whole invoicing app.' }),

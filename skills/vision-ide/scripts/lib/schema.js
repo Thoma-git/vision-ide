@@ -20,7 +20,7 @@
  * @property {'flow'|'block'} [style]        collection style; default block
  * @property {boolean} [required]            always required (conditional rules: validate)
  * @property {'system'|'work'} [graph]       node fields that belong to one graph only
- * @property {'node-id'|'record-id'|'decision-id'|'question-id'|'research-id'} [format]
+ * @property {'node-id'|'record-id'|'decision-id'|'question-id'|'research-id'|'slug'} [format]
  * @property {number} [maxLength]            characters, for strings
  * @property {number} [maxItems]             for lists
  * @property {number} [min]                  for integers
@@ -64,6 +64,13 @@ export const DATA_SENSITIVITY = /** @type {const} */ (['none', 'personal', 'regu
 
 /** When concerns are checked (design §8.3); workflow steps name one with `moment`. */
 export const MOMENTS = /** @type {const} */ (['init', 'profile-change', 'expand', 'preflight', 'postflight', 'review']);
+
+export const SEVERITIES = /** @type {const} */ (['low', 'medium', 'high', 'critical']);
+export const COSTS = /** @type {const} */ (['low', 'medium', 'high']);
+export const REVERSIBILITY = /** @type {const} */ (['one-way', 'two-way']);
+export const DETECTOR_TYPES = /** @type {const} */ ([
+  'file_exists', 'config_contains', 'ci_step', 'code_pattern', 'command_passes', 'graph_check', 'decision_exists', 'reviewer_rubric',
+]);
 
 /** Folders under .vision-ide/ that hold one record per file. */
 export const RECORD_DIRS = Object.freeze({ decision: 'decisions', question: 'questions', research: 'research' });
@@ -263,5 +270,75 @@ export const WORKFLOW = Object.freeze({
   }),
 });
 
+// ---- concern files (design §8.1; VISION §4.4) ---------------------------------------------
+
+/**
+ * The profile dimensions a concern can match on (`applies_when`, `severity_when`): each
+ * maps to the values that match. Every listed dimension must match (design §8.3).
+ */
+const PROFILE_MATCH_FIELDS = Object.freeze({
+  ambition: flowList({ of: oneOf(AMBITION) }),
+  lifespan: flowList({ of: oneOf(LIFESPAN) }),
+  audience: flowList({ of: oneOf(AUDIENCE) }),
+  data_sensitivity: flowList({ of: oneOf(DATA_SENSITIVITY) }),
+  platforms: flowList(),
+  stack: flowList(),
+});
+
+/** @param {'flow' | 'block'} style @param {Partial<FieldSpec>} [extra] @returns {FieldSpec} */
+const profileMatch = (style, extra = {}) => ({ type: 'map', style, fields: PROFILE_MATCH_FIELDS, ...extra });
+
+/**
+ * The parameters of each detector type (design §8.2). validate checks a detector against
+ * the entry for its `type`; the regex parameters must compile.
+ * @type {Readonly<Record<typeof DETECTOR_TYPES[number], Readonly<Record<string, FieldSpec>>>>}
+ */
+export const DETECTOR_PARAMS = Object.freeze({
+  file_exists: { path: str({ required: true }) },
+  config_contains: { file: str({ required: true }), pattern: str({ required: true }) },
+  ci_step: { matches: str({ required: true }) },
+  code_pattern: { glob: str({ required: true }), pattern: str({ required: true }), expect: oneOf(['present', 'absent']) },
+  command_passes: { cmd: str({ required: true, maxLength: 200 }), timeout: { ...int, min: 1, max: 600 } },
+  graph_check: { rule: str({ required: true }) },
+  decision_exists: {},
+  reviewer_rubric: { rubric: str({ required: true, maxLength: 600 }) },
+});
+
+/** Detector parameters that are regular expressions. */
+export const DETECTOR_REGEX_PARAMS = Object.freeze(['pattern', 'matches']);
+
+/**
+ * A concern file: `concerns/<id>.yaml` in the skill, or `.vision-ide/concerns/<id>.yaml`,
+ * which replaces the shipped one with the same id. A file with `enabled: false` turns a
+ * concern off and needs only `id` and `decision` (validate relaxes the other requirements).
+ * @type {RecordSchema}
+ */
+export const CONCERN = Object.freeze({
+  kind: 'concern',
+  container: 'yaml',
+  fields: Object.freeze({
+    id: str({ required: true, format: 'node-id' }),
+    title: str({ required: true, maxLength: 80 }),
+    group: str({ required: true, format: 'slug' }),
+    applies_when: profileMatch('block'),
+    severity: oneOf(SEVERITIES, { required: true }),
+    severity_when: blockList(flowMap({
+      when: profileMatch('flow', { required: true }),
+      severity: oneOf(SEVERITIES, { required: true }),
+    })),
+    cost_now: oneOf(COSTS, { required: true }),
+    retrofit_cost: oneOf(COSTS, { required: true }),
+    reversibility: oneOf(REVERSIBILITY, { required: true }),
+    skip_risk: str({ required: true, maxLength: 300 }),
+    when_to_raise: flowList({ of: oneOf(MOMENTS), required: true }),
+    sources: blockList(str({ maxLength: 200 })),
+    detectors: blockList(flowMap()),
+    skill_search_hints: flowList(),
+    research_hints: flowList(),
+    enabled: bool,
+    decision: str({ format: 'decision-id' }),
+  }),
+});
+
 /** All schemas by kind. */
-export const SCHEMAS = Object.freeze({ node: NODE, decision: DECISION, question: QUESTION, research: RESEARCH, profile: PROFILE, workflow: WORKFLOW });
+export const SCHEMAS = Object.freeze({ node: NODE, decision: DECISION, question: QUESTION, research: RESEARCH, profile: PROFILE, workflow: WORKFLOW, concern: CONCERN });

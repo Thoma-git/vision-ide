@@ -12,7 +12,7 @@ import { buildIndex } from '../skills/vision-ide/scripts/lib/index.js';
 import { countSentences, validateIndex } from '../skills/vision-ide/scripts/lib/validate.js';
 import { makeVisionDir } from './helpers.js';
 import {
-  ANIM, AUTH, DECF, DESIGN, LOGIN, Q1F, Q2, RES, RESF, SHEET, TM, WF, baseModel, data, move, node, show, toFiles,
+  ANIM, AUTH, CON, DEC, DECF, DESIGN, LOGIN, Q1F, Q2, RES, RESF, SHEET, TM, WF, baseModel, data, move, node, show, toFiles,
 } from './model.js';
 
 /** @typedef {import('./model.js').Model} Model */
@@ -26,7 +26,7 @@ test('the valid project passes with no errors and no warnings', (t) => {
   assert.deepEqual(result.errors, [], show(result.errors));
   assert.deepEqual(result.warnings, [], show(result.warnings));
   assert.ok(result.ok);
-  assert.deepEqual(result.stats, { system: 5, work: 7, decisions: 1, questions: 2, research: 1, workflows: 1 });
+  assert.deepEqual(result.stats, { system: 5, work: 7, decisions: 1, questions: 2, research: 1, workflows: 1, concerns: 1 });
 });
 
 test('fields of your own starting with x- are allowed', (t) => {
@@ -83,6 +83,8 @@ const ERROR_CASES = [
   { rule: 'duplicate-step', change: (m) => { data(m, WF).steps.push({ id: 'context', do: 'builtin/grill' }); } },
   { rule: 'unknown-step-target', change: (m) => { data(m, WF).steps[1].do = 'builtin/propose-children'; } },
   { rule: 'missing-do', change: (m) => { delete data(m, WF).steps[0].do; } },
+  { rule: 'bad-pattern', change: (m) => { data(m, CON).detectors[0].pattern = 'rateLimit('; } },
+  { rule: 'disabled-without-decision', change: (m) => { data(m, CON).enabled = false; } },
 ];
 
 /** @type {{ rule: string, file?: string, change: (m: Model) => void }[]} */
@@ -90,6 +92,7 @@ const WARNING_CASES = [
   { rule: 'wide-leaf', change: (m) => { data(m, LOGIN).touches = ['app', 'frontend', 'backend', 'backend-auth', 'backend-database']; } },
   { rule: 'no-runnable-check', change: (m) => { data(m, SHEET).done_when = ['looks good to the owner']; } },
   { rule: 'parent-done-when', change: (m) => { data(m, AUTH).done_when = ['all children done']; } },
+  { rule: 'unknown-concern', change: (m) => { Object.assign(data(m, CON), { enabled: false, decision: DEC }); } },
   { rule: 'parent-ready', change: (m) => { data(m, DESIGN).status = 'ready'; } },
   {
     rule: 'crowded-level', file: TM,
