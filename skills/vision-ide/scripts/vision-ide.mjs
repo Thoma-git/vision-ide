@@ -1,0 +1,114 @@
+#!/usr/bin/env node
+// @ts-check
+/**
+ * vision-ide CLI: the single entry point for every subcommand.
+ *
+ * The interface is fixed in docs/design.md §7. Commands that aren't built yet are
+ * listed anyway, so `--help` always shows the whole interface. Running one of them
+ * prints which plan task adds it (docs/plan.md) and exits with code 2.
+ *
+ * Exit codes: 0 ok · 1 usage error or failure · 2 not implemented yet.
+ */
+import { readFileSync, realpathSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const SKILL_DIR = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+/**
+ * @typedef {object} Command
+ * @property {string} name
+ * @property {string} args     usage synopsis shown after the name
+ * @property {string} summary  one line for --help
+ * @property {string} task     plan task that implements it (docs/plan.md)
+ * @property {(argv: string[]) => Promise<number> | number} [run]
+ */
+
+/** @type {readonly Command[]} */
+export const COMMANDS = Object.freeze([
+  { name: 'init', args: '', summary: 'create .vision-ide/ in this repo', task: 'T0.10' },
+  { name: 'serve', args: '', summary: 'start the server in the background (or reuse it); print the URL', task: 'T0.6' },
+  { name: 'stop', args: '', summary: 'stop the server', task: 'T0.6' },
+  { name: 'status', args: '', summary: 'show server and agent status', task: 'T0.6' },
+  { name: 'listen', args: '', summary: 'Monitor command: one line per batch of user sends', task: 'T0.7' },
+  { name: 'pending', args: '[--json]', summary: 'print user events not yet acknowledged', task: 'T0.7' },
+  { name: 'ack', args: '<seq>', summary: 'acknowledge events up to <seq>', task: 'T0.7' },
+  { name: 'say', args: '[--node id] [--status s] <text>', summary: 'post a message to the page', task: 'T0.7' },
+  { name: 'wait', args: '--after <seq> [--timeout s]', summary: 'block until new events (hosts without a Monitor)', task: 'T0.7' },
+  { name: 'notify', args: '--hook', summary: 'show a Notification hook as a banner in the page', task: 'T0.7' },
+  { name: 'patch', args: '[--check] [--file f]', summary: 'apply a validated change to .vision-ide/', task: 'T0.4' },
+  { name: 'validate', args: '[--json]', summary: 'check .vision-ide/ against schemas and invariants', task: 'T0.3' },
+  { name: 'lint', args: '[--json]', summary: 'report stale items', task: 'T0.5' },
+  { name: 'archive', args: '<node-id>', summary: "move a done leaf's ephemeral files to archive/", task: 'T0.5' },
+  { name: 'concerns', args: '[--moment m] [--node id] [--json]', summary: 'ranked, unhandled concerns with evidence', task: 'T2.4' },
+  { name: 'detect', args: '<concern-id>', summary: "run one concern's detectors", task: 'T2.3' },
+  { name: 'templates', args: '[name]', summary: 'question and visual template formats', task: 'T1.6' },
+  { name: 'render-context', args: '<node-id>', summary: 'minimal context bundle for work on a node', task: 'Phase 2' },
+]);
+
+/** @returns {string} the skill version from its package.json */
+export function version() {
+  const pkg = JSON.parse(readFileSync(join(SKILL_DIR, 'package.json'), 'utf8'));
+  return String(pkg.version);
+}
+
+/** @returns {string} */
+export function helpText() {
+  const width = Math.max(...COMMANDS.map((c) => `${c.name} ${c.args}`.trimEnd().length));
+  const lines = COMMANDS.map((c) => {
+    const usage = `${c.name} ${c.args}`.trimEnd().padEnd(width);
+    const todo = c.run ? '' : `  [planned: ${c.task}]`;
+    return `  ${usage}  ${c.summary}${todo}`;
+  });
+  return [
+    `vision-ide ${version()}`,
+    '',
+    'Usage: node <skill-dir>/scripts/vision-ide.mjs <command> [options]',
+    '',
+    'Commands:',
+    ...lines,
+    '',
+    'Exit codes: 0 ok, 1 usage error or failure, 2 not implemented yet.',
+    '',
+  ].join('\n');
+}
+
+/**
+ * @param {string[]} argv arguments after the script path
+ * @returns {Promise<number>} exit code
+ */
+export async function main(argv) {
+  const [name, ...rest] = argv;
+  if (!name || name === '--help' || name === '-h' || name === 'help') {
+    process.stdout.write(helpText());
+    return 0;
+  }
+  if (name === '--version' || name === '-v') {
+    process.stdout.write(`${version()}\n`);
+    return 0;
+  }
+  const command = COMMANDS.find((c) => c.name === name);
+  if (!command) {
+    process.stderr.write(`vision-ide: unknown command "${name}". Run with --help for the list.\n`);
+    return 1;
+  }
+  if (!command.run) {
+    process.stderr.write(`vision-ide ${name}: not implemented yet (planned in task ${command.task}).\n`);
+    return 2;
+  }
+  return command.run(rest);
+}
+
+// Run only when executed directly (also through a symlink), not when imported by tests.
+const invoked = process.argv[1] ? realpathSync(process.argv[1]) : '';
+if (invoked === realpathSync(fileURLToPath(import.meta.url))) {
+  main(process.argv.slice(2)).then(
+    (code) => {
+      process.exitCode = code;
+    },
+    (err) => {
+      process.stderr.write(`vision-ide: ${err instanceof Error ? err.stack : String(err)}\n`);
+      process.exitCode = 1;
+    },
+  );
+}

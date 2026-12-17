@@ -1,0 +1,7 @@
+{
+  "name": "vision-ide-skill",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Marks the shipped skill folder as plain ES modules (no dependencies), so it works when installed on its own.",
+  "type": "module"
+}

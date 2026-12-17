@@ -35,10 +35,10 @@ T0.1 ─► T0.2 ─► T0.3 ─► T0.4 ─┬─► T0.5
 - Create the layout from design §2: `skills/vision-ide/`, `.claude-plugin/plugin.json`,
   `test/`, `evals/`.
 - Add a `package.json` with `"type": "module"`, `engines.node >= 22`, and scripts `test` and
-  `typecheck`, with **no** dependencies.
-- Add a `jsconfig.json` with `checkJs`.
-- Vendor yaml 2.9.1 and elkjs 0.12.2 into `assets/vendor/`, each with its licence file and
-  a `VENDORED.md` (version, source URL, sha256).
+  `typecheck`, with **no** runtime dependencies. TypeScript and `@types/node` are dev-only.
+- Add a `jsconfig.json`: type checking per file through `// @ts-check` (see design §3).
+- Vendor yaml 2.9.1 and elkjs 0.12.2 into `assets/vendor/`, each with its licence file, a
+  `VENDORED.md` (version, source URL, tarball integrity) and a `SHA256SUMS`.
 - Add `scripts/dev-link.sh`, which symlinks `~/.claude/skills/vision-ide` to the skill.
 - Add a README section "What this does on your machine" (G20), as a stub.
 - **Accept:**

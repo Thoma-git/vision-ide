@@ -58,13 +58,18 @@ vision-ide/                      # this repo
       ui/                        # index.html, app.js, views/, templates/, style.css
       shared/                    # ES modules used by BOTH server and page:
                                  # lift.js, chains.js, rollup.js, frontier.js, schema.js
-      vendor/elkjs/              # elk.bundled.js (+ worker), LICENSE (EPL-2.0)
-      vendor/yaml/               # yaml 2.9.1 browser+node ESM build, LICENSE (ISC)
+      vendor/elkjs/              # elk-api.js + elk-worker.min.js, LICENSE.md (EPL-2.0)
+      vendor/yaml/               # yaml 2.9.1 ESM build (Node + browser), LICENSE (ISC)
+                                 # each: VENDORED.md (source, integrity) + SHA256SUMS
+    package.json                 # {"type": "module"} so the folder works installed alone
     concerns/*.yaml              # the shipped concern library (G22)
     templates/*.json             # question/visual template schemas (`templates` command)
     workflows/*.yaml             # default workflow recipes (G17)
   test/                          # node:test unit + integration tests, fixtures
   evals/                         # skill-creator evals (evals.json, fixtures/)
+  scripts/dev-link.sh            # dev only: symlink the skill into ~/.claude/skills
+  package.json, jsconfig.json    # dev only: test/typecheck scripts; devDependencies
+                                 # typescript + @types/node (never shipped)
   docs/                          # VISION is at the root; design, plan, research here
 ```
 
@@ -74,7 +79,10 @@ written `vi <cmd>`. The project root is the git top-level of the current directo
 ## 3. Tech stack (G9)
 
 - Node ≥ 22, plain ES modules, no build step, no runtime `node_modules`.
-- Types: JSDoc with `// @ts-check`; `tsc --noEmit` is an optional developer check.
+- Types: JSDoc, checked per file. Every file of ours starts with `// @ts-check`, which a
+  test enforces. `checkJs` is off in `jsconfig.json`, because otherwise TypeScript also
+  checks the vendored JS it reaches through imports. `npm run typecheck` (TypeScript 7,
+  a dev-only dependency) is the developer check.
 - Tests: `node --test`. No test framework.
 - UI: plain HTML, vanilla JS modules, SVG. No React, no bundler.
 - Vendored, each with its licence file: elkjs 0.12.2 (EPL-2.0 OR GPL-3.0-or-later; ship

@@ -1,0 +1,7 @@
+{
+  "name": "vision-ide",
+  "version": "0.0.0",
+  "description": "Visual IDE for agentic development: a nested system map and roadmap in the repo, automatic grilling, and proactive engineering concerns calibrated to the project.",
+  "license": "MIT",
+  "keywords": ["planning", "roadmap", "architecture", "grilling", "concerns"]
+}
