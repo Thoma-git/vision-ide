@@ -550,6 +550,7 @@ owner: human | agent                  # (G27) assignee; the live claim (which se
 type: research | prototype | decide | task   # (G5) work only: wayfinder ticket types
 mode: afk | hitl                      # (G5) work only: replaces `kind`; unattended or human-in-the-loop
 code: ["src/auth/**"]                 # system: code globs this node owns (used by reconcile)
+reconciled: 2026-12-17                # system: last checked against its code (lint's code-drift check)
 level: context | container | component  # system: optional C4 hint
 inferred: false                       # true when created by adopt and not yet confirmed
 # (G14) worktree, session_id and live cost are NOT in frontmatter: they live in runtime/

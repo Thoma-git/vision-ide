@@ -105,7 +105,8 @@ As in VISION.md §5, with the G12/G13 changes:
   workflows/*.yaml   # only project overrides; defaults ship with the skill
   concerns/*.yaml    # only project additions/overrides (G22)
   system/**/node.md  work/**/node.md
-  decisions/  questions/  research/  archive/
+  decisions/  questions/  research/
+  archive/           # archive/questions/, archive/research/: finished records (§5.5)
   signals.jsonl      # append-only; .gitattributes: `.vision-ide/signals.jsonl merge=union`
   runtime/           # .gitignored
 ```
@@ -146,6 +147,7 @@ As in VISION.md §5, with the G12/G13 changes:
 | `touches` | work | leaves | system node ids |
 | `done_when` | work | leaves from `ready` | ≤ 5 entries; each a string, or `{cmd: "…"}` for a runnable check |
 | `code` | system | no | globs this node owns (reconcile) |
+| `reconciled` | system | no | date it was last checked against its code; setting it clears a `code-drift` finding (§5.5) |
 | `level` | system | no | `context` \| `container` \| `component` |
 | `decisions` | both | no | decision ids |
 | `questions` | both | no | question ids |
@@ -399,6 +401,9 @@ Output: one line per issue (`error <file> [<rule>] <message>`) and a summary lin
 - **`move`** takes `id`, `parent` (null for the top level) and an optional `folder` (a
   rename). The node stays in its graph and never moves into itself. Its folder moves
   byte for byte, other files in it included, and ids and edges are untouched.
+- **`archive`** takes the `id` of a research note or of an answered or withdrawn
+  question. It moves the file, byte for byte, to `archive/<folder>/`. Decisions are
+  durable and never archived. The `archive` command (§5.5) uses this op.
 - **`delete`** takes `id`. It refuses while the node has children or anything references
   it or them; the error names each reference. With `"cascade": true` it:
   - deletes the subtree;
@@ -444,7 +449,7 @@ The CLI prints compact lines (`error op 2 [not-found] …`, `wrote …`, and a s
 - `bad-patch`, `bad-op`;
 - `not-found`, `exists`, `folder-taken`;
 - `unknown-ref`, `not-in-list`;
-- `bad-move`, `has-children`, `referenced`;
+- `bad-move`, `has-children`, `referenced`, `not-archivable`;
 - `expect-mismatch`;
 - `unsupported-file`: a symbolic link in a folder that would move or be deleted;
 - `lock-timeout`.
@@ -475,6 +480,43 @@ things: concurrent CLI patches all land, and a patch waits for a held lock.
 - The CLI `patch` (the host agent) and the server's mechanical edits (G24) call the same
   library function under the same lock.
 - Workers in worktrees never patch the main checkout; they return a delta (§9.4).
+
+### 5.5 Staleness: `lint` and `archive` (VISION §5.2)
+
+`vi lint [--json]` (`scripts/lib/lint.js`) reports what is no longer true. Findings are
+advice and never block anything, so the exit code is 0. The UI shows them. Rules:
+- `research-expired`: `recheck_after` is before today (UTC).
+- `question-stale`: open for more than 14 days (`LINT_LIMITS`).
+- `decision-orphaned`: every node the decision is linked to is `dropped`. Both link
+  directions count: the decision's `nodes`, and nodes whose `decisions` list it.
+  Superseded decisions are skipped.
+- `code-drift`: a `done` node with `code:` globs whose code changed after its node.md
+  last did.
+  - **How it's measured:** git commits touching the globs after the last commit that
+    touched node.md (`git log <last>..HEAD -- ':(glob)…'`).
+  - **What isn't counted:** uncommitted code changes. A node.md with uncommitted
+    changes counts as being updated right now, so it is skipped.
+  - **Clearing it:** when the node still matches its code, set `reconciled: <today>`
+    and commit. Phase 4's reconcile does the same.
+  - **Without git:** outside a git repository the check is skipped, with a note.
+
+`vi archive <node-id> [--check]` (`scripts/lib/archive.js`) applies to a `done` leaf. It
+moves two kinds of records to `archive/`:
+- **Questions** that are answered or withdrawn and are about the leaf: their `node` is
+  the leaf, or they have no `node` and the leaf lists them.
+- **Research** past `recheck_after` that lists the leaf, when no node it lists is still
+  active.
+
+The moves run as one patch of `archive` ops: validated, locked, all-or-nothing.
+
+**References stay valid.** The index keeps the ids of archived records, taken from the
+file names, without reading the files. Validate accepts references to them, so a decision
+keeps its link to the research behind it. An id that is both live and archived is a
+`duplicate-id`. Agents and `render-context` never load the archive.
+
+Not archived (yet):
+- A done leaf's body, its task plan. VISION §5 calls it ephemeral too, but it is small
+  and still useful as a record of what was done. Revisit with Phase 4.
 
 ## 6. Events and the agent loop
 

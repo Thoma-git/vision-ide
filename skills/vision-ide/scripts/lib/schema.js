@@ -121,6 +121,7 @@ export const NODE = Object.freeze({
     touches: flowList({ graph: 'work', of: str({ format: 'node-id' }) }),
     done_when: blockList(DONE_WHEN_ITEM, { graph: 'work', maxItems: 5 }),
     code: flowList({ graph: 'system' }),
+    reconciled: /** @type {FieldSpec} */ ({ ...date, graph: 'system' }),
     level: oneOf(LEVELS, { graph: 'system' }),
     decisions: flowList({ of: str({ format: 'decision-id' }) }),
     questions: flowList({ of: str({ format: 'question-id' }) }),

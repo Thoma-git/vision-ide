@@ -433,7 +433,7 @@ function checkRecordRefs(index, list, kind, path, error) {
  * @param {(rule: string, message: string) => void} error
  */
 function checkRecordRef(index, id, kind, path, error) {
-  if (typeof id === 'string' && isRecordId(id, kind) && !index.records.has(id)) {
+  if (typeof id === 'string' && isRecordId(id, kind) && !index.records.has(id) && !index.archived.has(id)) {
     error('dangling-ref', `${path} "${id}": there is no such ${kind}`);
   }
 }

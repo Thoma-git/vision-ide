@@ -12,8 +12,8 @@
  * server's mechanical edits (T0.8) both call applyPatch.
  */
 import { createHash } from 'node:crypto';
-import { buildIndex, descendants, NODE_FILE, PROFILE_FILE } from './index.js';
-import { isNodeId, newRecordId, parseRecordFileName, recordFileName } from './ids.js';
+import { ARCHIVE_DIR, buildIndex, descendants, NODE_FILE, PROFILE_FILE } from './index.js';
+import { isNodeId, newRecordId, recordFileName } from './ids.js';
 import { LOCK_FILE, LockTimeoutError, withWriteLock } from './lock.js';
 import { findRefs, removeRefs } from './refs.js';
 import { GRAPHS, NODE, PROFILE, RECORD_DIRS, SCHEMAS } from './schema.js';
@@ -260,15 +260,6 @@ function hashesOf(index, changes) {
   return out;
 }
 
-/** @param {Tree} tree @returns {string[]} ids of archived records, so new ids never reuse them */
-function archivedIds(tree) {
-  try {
-    return tree.allFiles('archive').flatMap((f) => parseRecordFileName(f.slice(f.lastIndexOf('/') + 1))?.id ?? []);
-  } catch {
-    return [];
-  }
-}
-
 /** @typedef {{ key: string, file: string, kind: string, schema: RecordSchema, holder: { data: Data, body: string } }} Item */
 
 /** The project as the ops change it, plus what it takes to write the result. */
@@ -292,9 +283,11 @@ class PatchState {
     this.deletedRecords = new Map();
     /** @type {Set<string>} node ids, record ids and `project.md` whose content changed */
     this.dirty = new Set();
+    /** @type {Map<string, { record: IndexedRecord, to: string, changed: boolean }>} records this patch archives */
+    this.archivedRecords = new Map();
     /** @type {Map<string, string>} placeholder → record id */
     this.refs = new Map();
-    this.takenIds = new Set([...index.records.keys(), ...archivedIds(this.tree)]);
+    this.takenIds = new Set([...index.records.keys(), ...index.archived.keys()]);
   }
 
   /** @param {unknown} raw */
@@ -306,7 +299,8 @@ class PatchState {
       case 'update': return this.update(op);
       case 'move': return this.move(op);
       case 'delete': return this.delete(op);
-      default: throw badOp(`unknown op ${JSON.stringify(op.op)}; use create, update, move or delete`);
+      case 'archive': return this.archive(op);
+      default: throw badOp(`unknown op ${JSON.stringify(op.op)}; use create, update, move, delete or archive`);
     }
   }
 
@@ -553,6 +547,31 @@ class PatchState {
     }
   }
 
+  // ---- archive ------------------------------------------------------------------------
+
+  /**
+   * Move a finished question or a research note to archive/. References to it stay
+   * valid: the index keeps archived ids (design §5.5).
+   * @param {Data} op
+   */
+  archive(op) {
+    allowKeys(op, ['id'], 'archive');
+    if (typeof op.id !== 'string') throw badOp('archive needs "id"');
+    if (this.index.nodes.has(op.id)) throw new OpError('not-archivable', `"${op.id}" is a node; nodes stay (set their status to done or dropped)`);
+    const record = this.index.records.get(op.id);
+    if (!record) throw new OpError('not-found', `there is no record "${op.id}"${this.index.archived.has(op.id) ? ' (it is already archived)' : ''}`);
+    if (record.kind === 'decision') throw new OpError('not-archivable', `"${record.id}" is a decision; decisions are durable (supersede it instead)`, record.file);
+    if (record.kind === 'question' && record.data.status === 'open') {
+      throw new OpError('not-archivable', `"${record.id}" is still open; answer or withdraw it first`, record.file);
+    }
+    const to = `${ARCHIVE_DIR}/${record.file}`;
+    if (this.tree.isFile(to)) throw new OpError('exists', `${to} already exists`, to);
+    this.archivedRecords.set(record.id, { record, to, changed: this.dirty.has(record.id) || !this.tree.isFile(record.file) });
+    this.index.records.delete(record.id);
+    this.index.archived.set(record.id, to);
+    this.dirty.delete(record.id);
+  }
+
   // ---- helpers ------------------------------------------------------------------------
 
   /** @returns {Item[]} every node and record */
@@ -633,6 +652,10 @@ class PatchState {
       if (this.createdNodes.has(n.id) || this.dirty.has(n.id)) overlay.write(n.file, serializeFrontmatterDoc(n.data, n.body, NODE));
     }
     for (const file of this.deletedRecords.values()) overlay.delete(file);
+    for (const { record, to, changed } of this.archivedRecords.values()) {
+      if (this.tree.isFile(record.file)) overlay.delete(record.file);
+      overlay.write(to, changed ? serializeFrontmatterDoc(record.data, record.body, SCHEMAS[record.kind]) : this.tree.readBytes(record.file));
+    }
     for (const r of index.records.values()) {
       if (this.dirty.has(r.id)) overlay.write(r.file, serializeFrontmatterDoc(r.data, r.body, SCHEMAS[r.kind]));
     }

@@ -44,8 +44,14 @@ export const COMMANDS = Object.freeze([
     name: 'validate', args: '[--json] [--dir path]', summary: 'check .vision-ide/ against schemas and invariants', task: 'T0.3',
     run: async (argv) => (await import('./commands/validate.js')).run(argv),
   },
-  { name: 'lint', args: '[--json]', summary: 'report stale items', task: 'T0.5' },
-  { name: 'archive', args: '<node-id>', summary: "move a done leaf's ephemeral files to archive/", task: 'T0.5' },
+  {
+    name: 'lint', args: '[--json] [--dir path]', summary: 'report stale research, questions, decisions and code drift', task: 'T0.5',
+    run: async (argv) => (await import('./commands/lint.js')).run(argv),
+  },
+  {
+    name: 'archive', args: '<node-id> [--check] [--json] [--dir path]', summary: "move a done leaf's finished records to archive/", task: 'T0.5',
+    run: async (argv) => (await import('./commands/archive.js')).run(argv),
+  },
   { name: 'concerns', args: '[--moment m] [--node id] [--json]', summary: 'ranked, unhandled concerns with evidence', task: 'T2.4' },
   { name: 'detect', args: '<concern-id>', summary: "run one concern's detectors", task: 'T2.3' },
   { name: 'templates', args: '[name]', summary: 'question and visual template formats', task: 'T1.6' },

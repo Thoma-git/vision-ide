@@ -6,7 +6,8 @@
  *   is the abstraction-layer nesting; the parent is the nearest folder above with a
  *   `node.md`. Children are ordered by folder name.
  * - Records: the `*.md` files directly in `decisions/`, `questions/` and `research/`.
- *   `archive/` is never read (design §4.1).
+ * - Archived records: only the ids in the file names under `archive/`, so references to
+ *   them stay valid. Their content is never read (design §4.1, §5.5).
  * - The profile (`project.md`) and the project's workflow overrides (`workflows/*.yaml`).
  *
  * The index never throws on bad content. Anything it can't make sense of becomes a
@@ -15,6 +16,7 @@
  * It reads through a Tree (lib/tree.js): the disk by default, or the disk plus a patch's
  * pending changes, so patch can validate a state before writing it.
  */
+import { parseRecordFileName } from './ids.js';
 import { parseFrontmatterDoc, parseYamlFile } from './yaml-io.js';
 import { GRAPHS, RECORD_DIRS } from './schema.js';
 import { diskTree } from './tree.js';
@@ -60,6 +62,7 @@ import { diskTree } from './tree.js';
  * @property {Map<string, IndexedNode>} nodes
  * @property {Record<Graph, string[]>} roots   top-level node ids per graph
  * @property {Map<string, IndexedRecord>} records
+ * @property {Map<string, string>} archived      archived record id → file under archive/
  * @property {IndexedDoc | null} profile         project.md, if present and readable
  * @property {IndexedDoc[]} workflows            workflows/*.yaml, by file name
  * @property {IndexProblem[]} problems
@@ -69,6 +72,7 @@ import { diskTree } from './tree.js';
 export const NODE_FILE = 'node.md';
 export const PROFILE_FILE = 'project.md';
 export const WORKFLOWS_DIR = 'workflows';
+export const ARCHIVE_DIR = 'archive';
 
 /**
  * Read a frontmatter file (or, with `yaml`, a plain YAML file); on failure record a
@@ -98,7 +102,7 @@ function readDoc(tree, rel, problems, { yaml = false } = {}) {
 export function buildIndex(visionDir, tree = diskTree(visionDir)) {
   /** @type {ProjectIndex} */
   const index = {
-    visionDir, nodes: new Map(), roots: { system: [], work: [] }, records: new Map(), profile: null, workflows: [], problems: [], tree,
+    visionDir, nodes: new Map(), roots: { system: [], work: [] }, records: new Map(), archived: new Map(), profile: null, workflows: [], problems: [], tree,
   };
 
   if (tree.isFile(PROFILE_FILE)) {
@@ -115,6 +119,7 @@ export function buildIndex(visionDir, tree = diskTree(visionDir)) {
   for (const [kind, folder] of /** @type {[RecordKind, string][]} */ (Object.entries(RECORD_DIRS))) {
     readRecords(index, kind, folder);
   }
+  readArchive(index, ARCHIVE_DIR);
 
   index.problems.sort((a, b) => a.file.localeCompare(b.file) || a.rule.localeCompare(b.rule));
   return index;
@@ -178,6 +183,30 @@ function readRecords(index, kind, folder) {
       continue;
     }
     index.records.set(id, { id, kind, file, data: doc.data, body: doc.body });
+  }
+}
+
+/**
+ * Collect archived record ids from file names, in any folder under archive/.
+ * @param {ProjectIndex} index
+ * @param {string} dir
+ */
+function readArchive(index, dir) {
+  for (const name of index.tree.list(dir)) {
+    const path = `${dir}/${name}`;
+    if (index.tree.isDir(path)) {
+      readArchive(index, path);
+      continue;
+    }
+    const id = parseRecordFileName(name)?.id;
+    if (!id) continue;
+    const live = index.records.get(id);
+    const other = live?.file ?? index.archived.get(id);
+    if (other) {
+      index.problems.push({ file: path, rule: 'duplicate-id', message: `id "${id}" is also used by ${other}; keep only one of the two files` });
+      continue;
+    }
+    index.archived.set(id, path);
   }
 }
 

@@ -134,6 +134,8 @@ const INVALID = [
   { name: 'stale expect', rule: 'expect-mismatch', patch: { ops: [{ op: 'update', id: 'auth', add: { tags: ['x'] } }], expect: { auth: 'sha1:000000000000' } } },
   { name: 'result misses a required field', rule: 'missing-done-when', patch: { ops: [{ op: 'update', id: 'design-sheet', unset: ['done_when'] }] } },
   { name: 'result has a bad value', rule: 'bad-enum', patch: { ops: [{ op: 'update', id: 'auth', set: { status: 'wip' } }] } },
+  { name: 'archive of an open question', rule: 'not-archivable', patch: { ops: [{ op: 'archive', id: Q2 }] } },
+  { name: 'archive of a decision', rule: 'not-archivable', patch: { ops: [{ op: 'archive', id: DEC }] } },
   { name: 'cascade would break a record', rule: 'answered-without-decision', patch: { ops: [{ op: 'delete', id: DEC, cascade: true }] } },
   {
     name: 'a later op fails after earlier ones succeeded', rule: 'not-found',
