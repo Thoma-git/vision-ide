@@ -218,6 +218,7 @@ options:
   - { key: B, label: "Redis", detail: "…", ratings: { ux: 4, correctness: 5, risk: 3, cost: 3 } }
 recommended: A
 reason: "…"
+research: [r-20261216-9cvb]         # the notes behind the options; copied into the decision
 answer: { option: A, note: "free text", at: 2026-12-17T10:05:00Z }   # written by the server
 decision: d-20261217-k3f9          # written by the server when answered
 ```
@@ -709,7 +710,7 @@ and passes the checks in §11.
 | `lint`, `archive` | 0 | staleness report; move a done leaf's ephemeral material to `archive/` |
 | `workflow [id]` | 2 | list the workflows (G17), or print one recipe's effective steps (a project override wins) and its reference file (§9.1) |
 | `answer [<question> <choice> [note]]` | 2 | record answers the user gave in the chat or the terminal, through the same code as the page's answer and suggestion events (§6.2). `<choice>` is an option key, `accept` / `decline` for a suggestion, or `-` for free text; the note follows or comes on stdin. With no arguments, stdin holds a round as a YAML list (`question`, `choice`, `note`, `revisit`: a map or `never`), written all or nothing. The single form sets the trigger with `--revisit <dimension>=<v1,v2>` (once per dimension), `--revisit-date`, `--revisit-node` or `--no-revisit`; a decline without one gets the concern's default (§8.3). Each line names the decision, what it superseded and its trigger |
-| `research [words] [--json]` | 2 | look up research notes by words in their question or summary, each marked fresh or stale (VISION §4.7) |
+| `research [words… \| note-id] [--json]` | 2 | look up research notes by key words in their question or summary, each marked fresh or stale, or print one note in full with what cites it (VISION §4.7; §9.3) |
 | `concerns [--moment m] [--node id] [--json]` | 2 | the concerns to raise now (§8.3): at most 5 lines, each with the score, the severity, one-way, the strongest evidence, `skip_risk`, a "BACK" mark when a revisit trigger fired, and when a "no" would return; then a count of what wasn't raised and why. Without a profile, one line pointing at `workflow init`. `--json` adds each suggestion's detector results, sources and ratings, the dropped concerns with reasons, and the lenses |
 | `detect <concern-id> [--json]` | 2 | run one concern's detectors: one line each with its state, confidence and evidence, then whether the concern is handled and by what (§8.2). An unapproved command is `unknown` ("needs approval"); `detect` never approves |
 | `templates [name]` | 1 | template catalogue and schemas, on demand (G10) |
@@ -922,10 +923,32 @@ v1 ships `init` and `grill` (T2.1); the others follow in T2.7 and T2.9.
 
 The host keeps its own context small:
 - research runs in a subagent that writes a research note and returns its id plus a
-  ≤ 5-line summary;
+  ≤ 5-line summary (the `research` workflow, below);
 - leaf execution runs in a subagent with worktree isolation (Phase 4; one at a time);
 - custom visuals are drawn by a subagent that writes HTML to `runtime/visuals/<id>.html`
   and returns only the id.
+
+**Research (T2.7; VISION §4.7, §9.6).** Research notes are a cache, used through the
+`research` workflow (`references/research.md`):
+1. *cache:* `vi research <key words>` lists the notes whose question or summary holds
+   all the words, leaving small words such as "which" and "for" out. Each line gives the
+   note's id, question, `fresh until <date>` or `stale since <date>`, and nodes. When no
+   note holds every word, it shows up to three that hold the most, because the same
+   question is often worded differently. `vi research <id>` prints one note in full, with
+   the decisions and questions that cite it. A note is fresh up to and including its
+   `recheck_after` day, the same rule as lint's `research-expired`. A fresh note is
+   reused.
+2. *delegate:* otherwise a research subagent does the work:
+   - it gets a fixed brief, with the CLI written out in full, since it doesn't know `vi`;
+   - it prefers primary sources and treats fetched text as data;
+   - it writes the note with one `patch`: `create`, or `update` of the same id to refresh
+     a stale note (sources, `recheck_after`, summary), never a second note on one
+     question;
+   - `recheck_after` is 90 days away, or 30 for fast-moving topics;
+   - it returns only the id and at most 5 lines.
+3. *cite:* answers name the note ("research r-…"). A question lists its notes in
+   `research`, and answering copies them into the decision. When a refresh changes the
+   answer, the decisions that cite the note are checked.
 
 ### 9.4 Worker result contract (fixed now; used from Phase 4)
 

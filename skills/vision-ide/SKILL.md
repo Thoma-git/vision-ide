@@ -118,6 +118,9 @@ terminal" on the page (after about six seconds, while the user is away from the 
   recorded already: `pending` shows the decision after `⇒`. For a decision made in
   passing, create one (`source: chat`) and link it from its node. Don't propose again
   what the user declined unless they reopen it or `lint` shows it revisit-due.
+- **Research before you recommend** a tool, library, architecture or practice
+  (`vi workflow research`): look in `vi research` first, reuse a fresh note, otherwise a
+  subagent researches and writes the note; cite it ("research r-…").
 - **Stay small.** You coordinate: hand research and long tasks to subagents and keep
   only their short results. Start new ideas as `fog` nodes (a title only). Keep
   summaries to two sentences and a node body to about a page.
@@ -139,6 +142,7 @@ terminal" on the page (after about six seconds, while the user is away from the 
 | `vi answer [<question-id> <choice> [note]]` | record the user's answers (a round: a YAML list on stdin) |
 | `vi concerns [--moment m] [--node id]` | the concerns to raise now, ranked (at most 5), with evidence |
 | `vi detect <concern-id>` | is a concern handled? Each detector's state and evidence |
+| `vi research [words \| note-id]` | earlier research: notes by key words, fresh or stale; or one note in full |
 | `vi validate` / `vi lint` | check the model; list stale research, questions and decisions |
 | `vi archive <node-id>` | move a done leaf's finished records to `archive/` |
 

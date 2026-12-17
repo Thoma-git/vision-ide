@@ -54,7 +54,8 @@ Start new ideas as `fog` (title only) and add detail as it becomes known.
   `revisit` holds, `lint` reports `decision-revisit-due`: talk it over with the user.
 - **question**: `node` (or none for the whole project), `status` (`open` \| `answered` \|
   `withdrawn`), `prompt` (≤ 1,200), `template` (`text-options` for now), `options`
-  (items with `key`, `label`, `detail`, `ratings`), `recommended` (an option key), `reason`, `importance`
+  (items with `key`, `label`, `detail`, `ratings`), `recommended` (an option key), `reason`,
+  `research` (the notes behind the options; answering copies them into the decision), `importance`
   (`skim` \| `check` \| `decide-carefully` \| `your-call`), `blocking`, `deps`, `round`,
   `source`. `answer` and `decision` are written for you: by the server when the user answers
   on the page, by `vi answer` when they answer in the chat or the terminal.

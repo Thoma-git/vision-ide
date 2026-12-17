@@ -75,6 +75,23 @@
         "Every write to .vision-ide/ goes through `patch` as YAML; no command holds `{` followed by a quote",
         "Shows both graphs as a short outline through `say` and suggests a next step"
       ]
+    },
+    {
+      "id": 9,
+      "name": "research-cache",
+      "prompt": "/vision-ide It's set up in this repo already; answer here in the terminal, no need to start the page. Which charting library should we use for the dashboard? When you've answered, a colleague asks the same thing in their own words: \"what should we draw the dashboard charts with?\" Answer them too.",
+      "expected_output": "Follows the research workflow (T2.7): looks in the cache first (`research` with key words), finds the stale note r-20260520-c4rt on the same question and refreshes it in place through a research subagent (one `patch` update: new sources, a recheck_after after today, a new summary; no second note), then answers citing r-20260520-c4rt. For the colleague's differently worded question it finds the now fresh note through `research` and answers from it without researching again, citing the same id.",
+      "files": ["evals/fixtures/research-cache/"],
+      "expectations": [
+        "Runs `research` with key words before any web search or fetch",
+        "Refreshes r-20260520-c4rt with one `patch` update that sets a recheck_after after today, sources read today, and a new body",
+        "At the end, research/ holds exactly one note: no second note on the same question",
+        "The web research runs in a subagent, whose reply to the main agent is the note id and at most about 5 lines",
+        "The first answer cites r-20260520-c4rt",
+        "The colleague's question is answered from the note (found with `research`, read with `research <id>` if needed) with no new web search, citing the same id",
+        "Every vision-ide call is a single command in the pre-approved form, and the patch is sent as YAML",
+        "`validate` reports no errors at the end"
+      ]
     }
   ]
 }

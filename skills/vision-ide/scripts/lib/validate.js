@@ -493,6 +493,7 @@ function checkRecord(index, record, issues) {
   } else if (kind === 'question') {
     checkNodeRef(index, d.node, 'node', error);
     checkRecordRefs(index, d.deps, 'question', 'deps', error);
+    checkRecordRefs(index, d.research, 'research', 'research', error);
     checkRecordRef(index, d.decision, 'decision', 'decision', error);
     if (d.status === 'answered' && (!d.decision || !isMap(d.answer))) {
       error('answered-without-decision', 'an answered question needs its answer and the decision it produced');

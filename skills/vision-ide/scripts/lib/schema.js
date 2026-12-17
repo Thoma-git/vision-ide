@@ -205,6 +205,8 @@ export const QUESTION = Object.freeze({
     }),
     recommended: str(),
     reason: str({ maxLength: 600 }),
+    // the research notes behind the options; answering copies them into the decision
+    research: flowList({ of: str({ format: 'research-id' }) }),
     answer: flowMap({ option: str(), note: str(), at: datetime }),
     decision: str({ format: 'decision-id' }),
   }),

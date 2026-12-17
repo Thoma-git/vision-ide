@@ -31,7 +31,7 @@ const errorsOf = (visionDir) => validateIndex(buildIndex(visionDir)).errors.map(
 test('every shipped recipe reads, is valid, and every step resolves', (t) => {
   assert.deepEqual(shippedProblems(), []);
   const shipped = shippedWorkflows();
-  assert.deepEqual(shipped.map((w) => w.id).sort(), ['grill', 'init']);
+  assert.deepEqual(shipped.map((w) => w.id).sort(), ['grill', 'init', 'research']);
   const ids = new Set(shipped.map((w) => w.id));
   for (const wf of shipped) {
     assert.equal(wf.file, `workflows/${wf.id}.yaml`);
@@ -84,7 +84,7 @@ test('vi workflow lists the workflows; one workflow prints its steps and the sec
 
   const missing = cli('workflow', 'nope', '--dir', root);
   assert.equal(missing.status, 1);
-  assert.match(missing.stderr, /there is no workflow "nope" \(there are: expand-node, grill, init\)/);
+  assert.match(missing.stderr, /there is no workflow "nope" \(there are: expand-node, grill, init, research\)/);
 });
 
 test('a project file replaces the shipped recipe: the list marks it, and only its steps and sections are printed', (t) => {

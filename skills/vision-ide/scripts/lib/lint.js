@@ -47,7 +47,7 @@ export function lintProject(index, { now = new Date() } = {}) {
     if (r.kind === 'research' && typeof d.recheck_after === 'string' && d.recheck_after < today) {
       findings.push({
         rule: 'research-expired', file: r.file, id: r.id,
-        message: `recheck_after ${d.recheck_after} has passed; redo the research, or archive it once its nodes are done`,
+        message: `recheck_after ${d.recheck_after} has passed; refresh this note (vision-ide workflow research), or archive it once its nodes are done`,
       });
     }
     if (r.kind === 'question' && d.status === 'open' && typeof d.created === 'string') {

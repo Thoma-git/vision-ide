@@ -92,7 +92,10 @@ export const COMMANDS = Object.freeze([
     name: 'answer', args: '[<question-id> <choice> [note]] [--dir path]', summary: 'record answers from the chat (one, or a YAML list on stdin)', task: 'T2.1',
     run: async (argv) => (await import('./commands/answer.js')).run(argv),
   },
-  { name: 'research', args: '[words] [--json]', summary: 'find research notes, marked fresh or stale', task: 'T2.7' },
+  {
+    name: 'research', args: '[words… | note-id] [--json] [--dir path]', summary: 'earlier research: notes by key words (fresh or stale), or one note in full', task: 'T2.7',
+    run: async (argv) => (await import('./commands/research.js')).run(argv),
+  },
   {
     name: 'concerns', args: '[--moment m] [--node id] [--json] [--dir path]', summary: 'the concerns to raise now, ranked, with evidence', task: 'T2.5',
     run: async (argv) => (await import('./commands/concerns.js')).run(argv),

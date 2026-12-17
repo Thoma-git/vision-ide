@@ -374,6 +374,7 @@ function answer(index, e, ref, ctx, verdict) {
         ...(alternatives.length ? { alternatives } : {}),
         ...(node ? { nodes: [node] } : {}),
         ...(concern ? { concerns: [concern] } : {}),
+        ...(Array.isArray(d.research) && d.research.length ? { research: d.research } : {}),
         ...(revisit ? { revisit } : {}),
       },
       ...(note ? { body: note } : {}),
