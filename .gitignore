@@ -155,3 +155,6 @@ vite.config.ts.timestamp-*
 .nx/cache
 .nx/workspace-data
 .nx/migrate-runs
+
+# Vendored libraries ship with the skill, build folders included
+!skills/vision-ide/assets/vendor/**/dist/
