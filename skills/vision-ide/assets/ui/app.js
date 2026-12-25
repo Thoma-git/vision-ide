@@ -2,12 +2,13 @@
 /**
  * The page (design §10): agent status, chat, the system map and the work graph
  * (views/graph.js), a text outline of both (views/outline.js), the panel of the selected
- * node (views/panel.js), the concern lens, and the offline and "needs you in the
- * terminal" banners. It is also where the user approves the commands concerns want to run
- * (T2.4; G21): the only place they can be approved.
+ * node (views/panel.js), the Inbox (views/inbox.js), the concern lens, and the offline and
+ * "needs you in the terminal" banners. It is also where the user approves the commands
+ * concerns want to run (T2.4; G21): the only place they can be approved.
  *
- * The address says which view is open: `#system`, `#work`, `#outline`, and `#work/<id>` for
- * a view drilled into a node, so the browser's back button works.
+ * The address says which view is open: `#system`, `#work`, `#outline`, `#inbox`, with
+ * `#work/<id>` for a view drilled into a node and `#inbox/<id>` for one question, so the
+ * browser's back button works.
  *
  * Everything from the files or the agent is inserted as text (textContent, or the
  * DOM-building markdown renderer), never as HTML.
@@ -17,6 +18,7 @@ import { digest } from './digest.js';
 import { el } from './dom.js';
 import { renderMarkdown } from './markdown.js';
 import { GraphView } from './views/graph.js';
+import { InboxView } from './views/inbox.js';
 import { OutlineView } from './views/outline.js';
 import { PanelView } from './views/panel.js';
 
@@ -55,6 +57,8 @@ let graphView;
 let outlineView;
 /** @type {PanelView} */
 let panelView;
+/** @type {InboxView} */
+let inboxView;
 
 // ---- the server connection ---------------------------------------------------------
 
@@ -80,6 +84,29 @@ function connect() {
   });
 }
 
+/**
+ * Send events; on a refusal nothing was changed.
+ * @param {{ type: string, node?: string, batch?: string, payload: Record<string, unknown> }[]} events
+ * @returns {Promise<void>}
+ */
+async function postEvents(events) {
+  let res;
+  try {
+    res = await fetch('/api/events', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(events) });
+  } catch {
+    throw new Error("Couldn't reach the server; nothing was sent.");
+  }
+  if (res.ok) return;
+  const reply = await res.text();
+  let message = reply;
+  try {
+    message = JSON.parse(reply).error ?? reply;
+  } catch {
+    // a plain-text error
+  }
+  throw new Error(message || `The server answered ${res.status}.`);
+}
+
 /** @param {string} path */
 async function getJson(path) {
   const res = await fetch(path);
@@ -101,6 +128,9 @@ async function loadState() {
   renderLenses();
   graphView.setDigest(current);
   outlineView.setDigest(current);
+  inboxView.setDigest(current);
+  const open = inboxView.cards.size;
+  document.querySelector('.tabs a[data-view=inbox]')?.replaceChildren('Inbox', ...(open ? [el('span', { class: 'badge' }, String(open))] : []));
   showSelection();
 }
 
@@ -151,6 +181,12 @@ function openNode(id) {
   else graphView.goTo(id);
 }
 
+/** Open the Inbox at a question. @param {string} id */
+function openQuestion(id) {
+  if (location.hash === `#inbox/${id}`) inboxView.reveal(id);
+  else location.hash = `inbox/${id}`;
+}
+
 function showSelection() {
   const linked = new Set(current && selected ? linkedNodes(current.model, selected) : []);
   const marks = { selected, linked, lens: lensNodes() };
@@ -195,10 +231,10 @@ function renderLenses() {
 
 // ---- which view is open ---------------------------------------------------------------
 
-/** @returns {'system' | 'work' | 'outline'} */
+/** @returns {'system' | 'work' | 'outline' | 'inbox'} */
 function openView() {
   const view = location.hash.slice(1).split('/')[0];
-  return view === 'work' || view === 'outline' ? view : 'system';
+  return view === 'work' || view === 'outline' || view === 'inbox' ? view : 'system';
 }
 
 function route() {
@@ -209,8 +245,12 @@ function route() {
     else tab.removeAttribute('aria-current');
   }
   byId('outline').hidden = open !== 'outline';
-  byId('graph').hidden = open === 'outline';
-  if (open !== 'outline') graphView.show(open, node || null);
+  byId('inbox').hidden = open !== 'inbox';
+  const graph = open === 'system' || open === 'work';
+  byId('graph').hidden = !graph;
+  graphView.visible = graph;
+  if (graph) graphView.show(open, node || null);
+  if (open === 'inbox' && node) inboxView.reveal(node);
 }
 
 // ---- commands awaiting approval (G21) -------------------------------------------------
@@ -233,26 +273,10 @@ async function onApprove(ev) {
   button.disabled = true;
   if (error) error.textContent = '';
   try {
-    const res = await fetch('/api/events', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify([{ type: 'approve-command', payload: { hash: button.dataset.hash } }]),
-    });
-    if (!res.ok) {
-      const reply = await res.text();
-      let message = reply;
-      try {
-        message = JSON.parse(reply).error ?? reply;
-      } catch {
-        // a plain-text error
-      }
-      if (error) error.textContent = message;
-      button.disabled = false;
-      return;
-    }
+    await postEvents([{ type: 'approve-command', payload: { hash: button.dataset.hash } }]);
     await loadState();
-  } catch {
-    if (error) error.textContent = "Couldn't reach the server; nothing was approved.";
+  } catch (err) {
+    if (error) error.textContent = err instanceof Error ? err.message : String(err);
     button.disabled = false;
   }
 }
@@ -329,7 +353,8 @@ document.addEventListener('DOMContentLoaded', () => {
   byId('input').addEventListener('keydown', onKey);
   graphView = new GraphView({ onSelect: toggleSelect });
   outlineView = new OutlineView(byId('outline'), { onSelect: toggleSelect });
-  panelView = new PanelView(byId('panel'), { onOpen: openNode, onClose: () => select(null) });
+  panelView = new PanelView(byId('panel'), { onOpen: openNode, onAnswer: openQuestion, onClose: () => select(null) });
+  inboxView = new InboxView(byId('inbox'), { onNode: select, send: postEvents });
   byId('lens').addEventListener('change', () => {
     lens = byId('lens').value;
     showSelection();

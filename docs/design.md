@@ -695,7 +695,7 @@ and passes the checks in §11.
 | Route | Body → answer |
 |---|---|
 | `GET /api/health` | `{ok, pid, version}` |
-| `GET /api/state` | the whole model; every node and record carries its content `hash` (for `expect`). `pendingCommands`: `[{cmd, hash, concern, file, timeout}]`, the commands concerns run that the user hasn't approved (§11). `lenses`: `[{id, title, group, nodes: [{node, tagged, decisions}]}]`, the concerns some node carries (§8.3) |
+| `GET /api/state` | the whole model; every node and record carries its content `hash` (for `expect`). `pendingCommands`: `[{cmd, hash, concern, file, timeout}]`, the commands concerns run that the user hasn't approved (§11). `lenses`: `[{id, title, group, nodes: [{node, tagged, decisions}]}]`, the concerns some node carries (§8.3). `suggestions`: for each concern with an open suggestion question, `{severity, oneWay, skip_risk, sources, ifDeclined, back}` |
 | `GET /api/stream` | SSE. Frames: `hello` `{version, seq, agent, pending}`; `state` `{version}` (files changed); `events` `{seq, events: [{seq, type, wake, node, result?, summary?}]}`; `chat` `[{seq?, ts, from, node?, text}]`; `agent` (the status snapshot). A comment line every 25 s keeps it open |
 | `POST /api/events` | `[{type, node?, payload, batch?}]` (§6.1) → `{ok, seqs, results}`, or an error that changed nothing (§6.2) |
 | `GET /api/agent` | `{status, handled, listeners, declared, banner, updated}` |
@@ -1081,6 +1081,17 @@ view.
   there. Read-only for now.
 - **Lens**: a menu of the concern groups and the concerns that some node carries, one at a
   time; it dims everything else, in the graphs and the outline.
+- **Inbox** (T1.5; `ui/views/inbox.js`, order in `shared/inbox.js`): the open questions as
+  `text-options` cards: blocking, not blocking, then those whose `deps` are still open;
+  within each by importance, then age. Options with rating chips, "in my own words" and a
+  note; "take the recommendations for the rest". All answers go in one batch, all or
+  nothing. A card keeps its element, and a half-written answer, while its question doesn't
+  change. The node panel links each open question to its card.
+- **Suggestions** are cards with accept and decline, the severity here, `skip_risk`,
+  sources, an earlier decision that came back, and when a "no" returns: the default, a date
+  or never (G28). Verdicts don't wake the agent (G24): the page says so, and offers to tell
+  it when something was accepted. Free text on a suggestion is no verdict: it goes to the
+  chat, and the question stays open.
 - **Outline** (`ui/views/outline.js`): both graphs as nested lists with computed statuses;
   parts open and close, and the arrow keys move through them.
 - `ui/digest.js` works out what the views share once per change of the files.

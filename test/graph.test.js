@@ -9,6 +9,7 @@ import { foldChains } from '../skills/vision-ide/assets/shared/chains.js';
 import { criticalEdges, criticalPath, obstacles, readyFrontier } from '../skills/vision-ide/assets/shared/frontier.js';
 import { makeModel } from '../skills/vision-ide/assets/shared/graph.js';
 import { holdsAny, linkedNodes } from '../skills/vision-ide/assets/shared/links.js';
+import { inboxOrder } from '../skills/vision-ide/assets/shared/inbox.js';
 import { liftView } from '../skills/vision-ide/assets/shared/lift.js';
 import { blockers, displayStatus, isFinished, statusCounts } from '../skills/vision-ide/assets/shared/rollup.js';
 import { buildIndex } from '../skills/vision-ide/scripts/lib/index.js';
@@ -215,6 +216,18 @@ test('linked nodes: what a work node and its parts touch, and the work on a syst
   assert.deepEqual([linkedNodes(m, 'threat-model'), linkedNodes(m, 'nope')], [[], []]);
   assert.equal(holdsAny(m, new Set(['backend-auth']), 'app'), true);
   assert.equal(holdsAny(m, new Set(['backend-auth']), 'frontend'), false);
+});
+
+test('the Inbox order: blocking, then the rest, then what waits for another answer; by importance and age', () => {
+  /** @param {string} id @param {Record<string, unknown>} more */
+  const q = (id, more) => ({ id, kind: 'question', data: { status: 'open', created: '2026-12-17T10:00:00Z', ...more } });
+  const order = inboxOrder([
+    q('skim', { importance: 'skim' }), q('old', { created: '2026-12-01T10:00:00Z' }), q('check', { importance: 'check' }), q('careful', { importance: 'decide-carefully' }),
+    q('after', { deps: ['block'], blocking: true }), q('settled', { deps: ['gone'] }), q('block', { blocking: true }),
+    q('answered', { status: 'answered' }), { id: 'd', kind: 'decision', data: { status: 'open' } },
+  ]);
+  const ids = Object.fromEntries(Object.entries(order).map(([k, v]) => [k, v.map((x) => x.id)]));
+  assert.deepEqual(ids, { blocking: ['block'], open: ['careful', 'old', 'check', 'settled', 'skim'], later: ['after'] });
 });
 
 // ---- chains -------------------------------------------------------------------------------

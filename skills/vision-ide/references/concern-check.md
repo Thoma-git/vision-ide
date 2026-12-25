@@ -69,7 +69,11 @@ EOF
 - `importance`: `decide-carefully` for a one-way door, `check` for the rest.
 - `node`, only when the moment has one; `research: [r-…]` when research backs it.
 
-Then ask the whole round in one `vi say`, numbered, best first, three lines at most each:
+On the page, the round is in the Inbox now: each card adds the severity, the risk of
+skipping, the sources and when a "no" comes back. Point to it in one short `vi say`, naming
+the one-way doors, and don't repeat the cards. In the terminal, or when the user prefers
+the chat, ask the whole round in one message, numbered, best first, three lines at most
+each:
 
 ```
 vi say <<'EOF'
@@ -87,9 +91,12 @@ backups, *nothing to lose yet*. Now customers keep their invoices here."
 
 ## verdicts
 
-Record the answers with one `vi answer`, as in the grill workflow: `choice: accept` or
-`choice: decline` per question, the user's words in `note`, and a `revisit` when they
-name a time ("after launch"). A decline without one gets the concern's default trigger,
+Verdicts given in the Inbox are recorded already, and don't wake you: `pending` lists them
+under `since last wake`. Act on them as below when you next see them.
+
+Record answers given in the chat or the terminal with one `vi answer`, as in the grill
+workflow: `choice: accept` or `choice: decline` per question, the user's words in `note`,
+and a `revisit` when they name a time ("after launch"). A decline without one gets the concern's default trigger,
 and the output line says when it comes back.
 
 ```

@@ -57,8 +57,19 @@ EOF
 
 ## ask
 
-One round is one `vi say`: numbered, the most important first, about five questions at
-most. Each has a recommendation worded so that "yes" accepts it.
+A round has about five questions at most. **On the page**, the stored questions are cards
+in the Inbox already, with their options, ratings and your recommendation. Don't repeat
+them; one `vi say` says how many there are and where to slow down:
+
+```
+vi say <<'EOF'
+Four questions about auth are in your **Inbox**. Where sessions live is the one to think about; for the rest my recommendations are safe.
+EOF
+```
+
+**In the terminal**, for questions you didn't store, or when the user prefers the chat, ask
+in full, in one message: numbered, the most important first, each with a recommendation
+worded so that "yes" accepts it.
 
 ```
 vi say <<'EOF'

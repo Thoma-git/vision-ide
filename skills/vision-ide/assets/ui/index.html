@@ -16,6 +16,7 @@
       <a href="#system" data-view="system">System map</a>
       <a href="#work" data-view="work">Work graph</a>
       <a href="#outline" data-view="outline">Outline</a>
+      <a href="#inbox" data-view="inbox">Inbox</a>
     </nav>
     <label class="lens">Lens
       <select id="lens"></select>
@@ -62,6 +63,10 @@
       <div id="graph-canvas" class="canvas show-ready show-critical"></div>
       <p id="graph-message" class="muted message" role="status" hidden></p>
       <div id="graph-edges" class="edges" role="status" hidden></div>
+    </section>
+
+    <section id="inbox" class="inbox" aria-labelledby="inbox-title" hidden>
+      <h2 id="inbox-title" class="visually-hidden">Inbox</h2>
     </section>
 
     <section id="outline" class="outline" aria-labelledby="outline-title">

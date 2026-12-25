@@ -24,10 +24,11 @@ const section = (title, items) => (items.length ? [el('section', {}, el('h4', {}
 const markdown = (body) => (body.trim() ? [el('div', { class: 'md' }, renderMarkdown(body))] : []);
 
 export class PanelView {
-  /** @param {HTMLElement} box @param {{ onOpen: (id: string) => void, onClose: () => void }} options */
-  constructor(box, { onOpen, onClose }) {
+  /** @param {HTMLElement} box @param {{ onOpen: (id: string) => void, onAnswer: (question: string) => void, onClose: () => void }} options */
+  constructor(box, { onOpen, onAnswer, onClose }) {
     this.box = box;
     this.onOpen = onOpen;
+    this.onAnswer = onAnswer;
     this.onClose = onClose;
     /** @type {string | null} */
     this.shown = null;
@@ -79,6 +80,13 @@ export class PanelView {
     return b;
   }
 
+  /** @param {string} question */
+  answer(question) {
+    const b = el('button', { type: 'button', class: 'link', 'data-answer': question }, 'Answer in the Inbox');
+    b.addEventListener('click', () => this.onAnswer(question));
+    return b;
+  }
+
   /** What keeps the node from starting. @param {Digest} d @param {string} id @returns {Node[]} */
   waiting(d, id) {
     if (d.nodes.get(id)?.graph !== 'work' || isFinished(d.model, id)) return [];
@@ -121,8 +129,7 @@ export class PanelView {
     const research = all.filter((r) => r.kind === 'research' && (list(r.data.nodes).includes(id) || cited.has(r.id)));
     const today = new Date().toISOString().slice(0, 10);
     return [
-      ...section('Open questions', questions.map((r) => item(r, String(r.data.prompt), r.data.blocking ? 'blocks this' : '', list(r.data.options).length
-        ? [el('ul', {}, ...list(r.data.options).map((o) => el('li', {}, `${o?.key}: ${o?.label}${o?.key === r.data.recommended ? ' (recommended)' : ''}`)))] : []))),
+      ...section('Open questions', questions.map((r) => el('li', { 'data-record': r.id }, String(r.data.prompt), el('span', { class: 'muted' }, r.data.blocking ? ' blocks this. ' : ' '), this.answer(r.id)))),
       ...section('Decisions', decisions.map((r) => item(r, String(r.data.title), String(r.data.status), [
         ...(r.data.chosen ? [el('p', {}, `Chosen: ${String(r.data.chosen)}`)] : []), ...markdown(r.body ?? '')]))),
       ...section('Research', research.map((r) => item(r, String(r.data.question), String(r.data.recheck_after ?? '9999') < today ? `stale since ${r.data.recheck_after}` : '', [

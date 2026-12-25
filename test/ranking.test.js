@@ -10,9 +10,9 @@ import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { commandHash, writeApprovals } from '../skills/vision-ide/scripts/lib/approvals.js';
 import { buildIndex } from '../skills/vision-ide/scripts/lib/index.js';
-import { formatRanking, lenses, rankConcerns } from '../skills/vision-ide/scripts/lib/ranking.js';
+import { formatRanking, lenses, rankConcerns, suggestionFacts } from '../skills/vision-ide/scripts/lib/ranking.js';
 import { revisitContext } from '../skills/vision-ide/scripts/lib/revisit.js';
-import { DECISION, PROFILE } from '../skills/vision-ide/scripts/lib/schema.js';
+import { DECISION, PROFILE, QUESTION } from '../skills/vision-ide/scripts/lib/schema.js';
 import { makeVisionDir } from './helpers.js';
 import { baseModel, commandConcern, data, node, SMOKE, T, toFiles } from './model.js';
 import { cli } from './server-helpers.js';
@@ -192,6 +192,17 @@ test('five suggestions print in about 1,500 characters; each line has what the a
   assert.match(text, /^\d\. data-model-migrations \(medium, score 7\.5, one-way\): .* A no returns when ambition is production\.$/m);
   assert.equal(lines.at(-1), 'Not raised: 1 not at this moment.');
   assert.equal(formatRanking({ suggestions: [], more: [], dropped: [] }, {}), 'Nothing to raise.\n');
+});
+
+test('suggestionFacts: what a card shows, only for concerns with an open question', (t) => {
+  const at = model(t, SAAS, (m) => {
+    m['questions/q-20261217-aaaa-backups.md'] = { schema: QUESTION, data: { id: 'q-20261217-aaaa', status: 'open', created: T, source: 'concern:backups', template: 'text-options', prompt: 'Backups?' }, body: '' };
+    decision('d-20261201-hhhh', 'declined', { concerns: ['backups'], revisit: { date: '2026-12-02' } })(m);
+  });
+  const facts = suggestionFacts(LIBRARY, at.index, at.revisit);
+  assert.deepEqual(Object.keys(facts), ['backups']);
+  assert.equal(facts.backups.skip_risk, LIBRARY.find((c) => c.id === 'backups')?.data.skip_risk);
+  assert.deepEqual([facts.backups.back?.decision, facts.backups.back?.why], ['d-20261201-hhhh', ['2026-12-02 has come']]);
 });
 
 test('lenses: the nodes tagged with a concern or its group, and those its decisions are about', (t) => {

@@ -32,8 +32,8 @@ every such command, whatever the rules say. So write patches in YAML (the data m
 shows how), and keep `{"` out of `say` text too.
 
 For now the page has the chat, your status, and the system map and work graph, drawn from
-the files and as a text outline. Question cards and concerns come later; until then, ask
-in the chat.
+the files and as a text outline, and an Inbox: every stored question is a card there,
+answered with a click.
 
 **Workflows** are recipes for the bigger jobs: steps, and what to do at each. `vi workflow`
 lists them with when each applies; `vi workflow <id>` prints one in full. When one
@@ -111,8 +111,9 @@ terminal" on the page (after about six seconds, while the user is away from the 
   whole change (ids, an acyclic work graph, text budgets) and writes nothing if any of
   it is wrong. Hand edits skip those checks and can break the page.
 - **Grill in rounds** (`vi workflow grill`). When information is missing, ask the whole
-  current set of questions at once, numbered, in one `say`, each with a recommended
-  answer worded so "yes" accepts it. Facts are your job (read the code, research);
+  current set of questions at once, each with a recommended answer. Stored questions
+  show in the page's Inbox: point to them in one short `say` rather than repeating them.
+  Facts are your job (read the code, research);
   decisions are the user's.
 - **Record decisions.** Answers to stored questions go in with `vi answer`, one call per
   round, whether the user answered in the chat or here. Answers given on the page are

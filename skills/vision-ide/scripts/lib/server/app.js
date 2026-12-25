@@ -33,7 +33,7 @@ import { pendingCommands } from '../approvals.js';
 import { loadConcerns } from '../concerns.js';
 import { buildIndex } from '../index.js';
 import { contentHash } from '../patch.js';
-import { lenses } from '../ranking.js';
+import { lenses, suggestionFacts } from '../ranking.js';
 import { revisitContext } from '../revisit.js';
 import { validateIndex } from '../validate.js';
 import { SKILL_DIR, skillVersion } from '../version.js';
@@ -310,7 +310,8 @@ export async function startServer({ visionDir, token, port = 0, assetsDir = join
 export function buildState(visionDir, version) {
   const index = buildIndex(visionDir);
   const concerns = [...loadConcerns(index).active.values()];
-  const carried = lenses(concerns, index, revisitContext(index, new Date()));
+  const revisit = revisitContext(index, new Date());
+  const carried = lenses(concerns, index, revisit);
   return {
     version,
     project: basename(dirname(visionDir)),
@@ -325,6 +326,8 @@ export function buildState(visionDir, version) {
     pendingCommands: pendingCommands(index),
     // the nodes that carry each concern (design §8.3); concerns on no node are left out
     lenses: concerns.filter((c) => carried[c.id]).map((c) => ({ id: c.id, title: String(c.data.title ?? c.id), group: String(c.data.group ?? 'other'), nodes: carried[c.id] })),
+    // by concern id, for the open suggestion questions: the Inbox shows these with them
+    suggestions: suggestionFacts(concerns, index, revisit),
     validation: validateIndex(index),
   };
 }

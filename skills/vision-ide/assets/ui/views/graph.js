@@ -157,7 +157,7 @@ export class GraphView {
     const node = this.model?.nodes.get(id);
     if (!node) return;
     this.target = id;
-    if (node.graph === this.graph && this.view?.nodes.some((n) => n.id === id || n.chain?.includes(id))) {
+    if (this.visible && node.graph === this.graph && this.view?.nodes.some((n) => n.id === id || n.chain?.includes(id))) {
       this.render(); // it is on screen: stay on this level
       return;
     }

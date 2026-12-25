@@ -126,6 +126,16 @@ function coversNode(index, node) {
 const reasonOf = (d) => clip(d.body.split('\n').find((l) => l.trim())?.trim() ?? String(d.data.title), 100);
 
 /**
+ * The latest decision whose trigger fired.
+ * @param {{ decision: IndexedRecord, why: string[] }[]} due
+ * @returns {Back | null}
+ */
+function lastBack(due) {
+  const last = [...due].sort((a, b) => String(b.decision.data.created).localeCompare(String(a.decision.data.created)))[0];
+  return last ? { decision: last.decision.id, status: String(last.decision.data.status), reason: reasonOf(last.decision), why: last.why } : null;
+}
+
+/**
  * The strongest evidence in one line: what was found missing, then what was found but not
  * surely enough, then what couldn't be told.
  * @param {DetectorResult[]} results
@@ -180,7 +190,6 @@ export function rankConcerns({ concerns, results, index, revisit, moment, node, 
       continue;
     }
     const severity = effectiveSeverity(c.data, profile);
-    const back = [...due].sort((a, b) => String(b.decision.data.created).localeCompare(String(a.decision.data.created)))[0];
     ranked.push({
       id: c.id,
       title: String(c.data.title),
@@ -196,7 +205,7 @@ export function rankConcerns({ concerns, results, index, revisit, moment, node, 
       results: all,
       absent: all.filter((r) => r.state === 'absent').length,
       evidence: strongest(all),
-      back: back ? { decision: back.decision.id, status: String(back.decision.data.status), reason: reasonOf(back.decision), why: back.why } : null,
+      back: lastBack(due),
       ifDeclined: defaultRevisit(c.data, profile),
       asked: asked.get(c.id) ?? null,
     });
@@ -242,6 +251,27 @@ export function lenses(concerns, index, revisit) {
     if (at.size) out[c.id] = [...at.values()].sort((a, b) => a.node.localeCompare(b.node));
   }
   return out;
+}
+
+/**
+ * What the page shows with each open suggestion question (design §4.4): why the concern
+ * matters here, and when a "no" would come back.
+ * @param {Concern[]} concerns
+ * @param {ProjectIndex} index
+ * @param {RevisitContext} revisit
+ * @returns {Record<string, { severity: string, oneWay: boolean, skip_risk: string, sources: string[], ifDeclined: string, back: Back | null }>}
+ */
+export function suggestionFacts(concerns, index, revisit) {
+  const profile = index.profile?.data ?? null;
+  const asked = new Set([...index.records.values()].filter((r) => r.kind === 'question' && r.data.status === 'open').map((r) => r.data.source));
+  return Object.fromEntries(concerns.filter((c) => asked.has(`concern:${c.id}`)).map((c) => [c.id, {
+    severity: effectiveSeverity(c.data, profile),
+    oneWay: c.data.reversibility === 'one-way',
+    skip_risk: String(c.data.skip_risk ?? ''),
+    sources: Array.isArray(c.data.sources) ? c.data.sources.map(String) : [],
+    ifDeclined: describeRevisit(defaultRevisit(c.data, profile)),
+    back: lastBack(concernDecisions(index, c.id, revisit).due),
+  }]));
 }
 
 const REASON_WORDS = /** @type {Record<DropReason, string>} */ ({

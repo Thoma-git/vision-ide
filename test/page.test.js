@@ -11,8 +11,9 @@ import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { findChrome, launchChrome } from './browser.js';
+import { DECISION, QUESTION } from '../skills/vision-ide/scripts/lib/schema.js';
 import { nodeMd } from './helpers.js';
-import { baseModel, commandConcern, data, SMOKE, toFiles } from './model.js';
+import { baseModel, commandConcern, data, SMOKE, T, toFiles } from './model.js';
 import { agent, CLI, cli, post, serve, startListen, waitFor } from './server-helpers.js';
 
 const chrome = findChrome();
@@ -242,6 +243,7 @@ test('the node panel, linked nodes across the graphs, the concern lens, and the 
   assert.equal(await part('Done when'), 'endpoints pass integration tests\nnpm test -- auth');
   assert.equal(await part('Touches'), 'Authentication\nDatabase');
   assert.match(await part('Open questions'), /^Rate-limit login\? blocks this/);
+  assert.match(await part('Open questions'), /Answer in the Inbox$/);
   assert.match(await part('Decisions'), /^Use <i>signed<\/i> cookies accepted/);
   assert.equal(await page.evaluate(`${PANEL}.querySelectorAll('i').length`), 0);
 
@@ -283,6 +285,108 @@ test('the node panel, linked nodes across the graphs, the concern lens, and the 
 
   await click('#panel header button');
   assert.equal(await page.evaluate(`${PANEL}.hidden && document.getElementById('context').hidden`), true);
+  assert.deepEqual(page.problems, []);
+});
+
+test('the Inbox: a round in one batch, suggestions with their trigger, free text, and errors that keep the answers', { skip }, async (t) => {
+  const m = baseModel();
+  /** @param {string} id @param {Record<string, unknown>} more */
+  const question = (id, more) => {
+    m[`questions/${id}-x.md`] = { schema: QUESTION, data: { id, status: 'open', created: T, template: 'text-options', ...more }, body: '' };
+  };
+  question('q-20261217-bbbb', {
+    node: 'auth', prompt: 'Which <b>provider</b>?', importance: 'decide-carefully', blocking: true, recommended: 'A', reason: 'One less thing to run.',
+    options: [{ key: 'A', label: 'Hosted', detail: 'Someone else runs it.', ratings: { ux: 4, risk: 4, cost: 3 } }, { key: 'B', label: 'Own', ratings: { ux: 2 } }],
+  });
+  const verdicts = [{ key: 'accept', label: 'Add a limiter' }, { key: 'decline', label: 'Not now' }];
+  question('q-20261217-cccc', { source: 'concern:rate-limiting', prompt: 'Limit login attempts?', recommended: 'accept', options: verdicts });
+  question('q-20261217-dddd', { source: 'concern:e2e-tests', prompt: 'End-to-end tests?', options: verdicts });
+  question('q-20261217-eeee', { prompt: 'Free text?', deps: ['q-20261217-bbbb'] });
+  m['decisions/d-20261201-aaaa-no-limits.md'] = { schema: DECISION, data: { id: 'd-20261201-aaaa', title: 'No limits', status: 'declined', created: '2026-12-01T10:00:00Z', concerns: ['rate-limiting'], revisit: { profile: { audience: ['public'] } } }, body: 'Only friends use it.' };
+  const { root, info } = serve(t, toFiles(m));
+  const page = await launchChrome(t, /** @type {string} */ (chrome));
+  await page.open(info.url);
+  await page.until("document.querySelector('.tabs a[data-view=inbox] .badge')?.textContent === '5'");
+  await page.evaluate("location.hash = 'inbox/q-20261217-bbbb'");
+  await page.until("document.activeElement?.dataset.question === 'q-20261217-bbbb'");
+
+  const CARDS = "[...document.querySelectorAll('.card')].map((c) => c.dataset.question.slice(-4)).join(' ')";
+  /** @param {string} id @param {string} [rest] */
+  const card = (id, rest = '') => `document.querySelector('.card[data-question="q-20261217-${id}"] ${rest}')`;
+  /** @param {string} id @param {string} value */
+  const choose = (id, value) => page.evaluate(`${card(id, `input[value="${value}"]`)}.click()`);
+  /** @param {string} id @param {string} text */
+  const write = (id, text) => page.evaluate(`(() => { const x = ${card(id, 'textarea')}; x.value = ${JSON.stringify(text)}; x.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  const SEND = "document.querySelector('.inbox-bar button[type=submit]')";
+  const ERROR = "document.querySelector('.inbox-bar .error').textContent";
+
+  // Blocking first, then by importance, and last what waits for another answer. All text is text.
+  assert.equal(await page.evaluate(CARDS), 'bbbb aa01 cccc dddd eeee');
+  assert.equal(await page.evaluate(`${card('bbbb', 'legend')}.textContent`), 'Which <b>provider</b>?');
+  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.card[data-question$=bbbb] .chip')].map((c) => c.textContent + ' ' + c.className)`), ['UX 4/5 chip good', 'Risk 4/5 chip poor', 'Cost 3/5 chip', 'UX 2/5 chip poor']);
+  assert.match(await page.evaluate(`${card('cccc')}.innerText`), /Severity here: high\. Brute force and scraping go unchecked\.\n+You declined this before \(“Only friends use it\.”\)\. It is back because the profile now has audience is public/);
+  assert.equal(await page.evaluate(`${SEND}.disabled`), true);
+
+  // Half-written answers survive a change of the files; one that can't be sent says why.
+  await choose('bbbb', 'B');
+  await write('bbbb', 'We know it well.');
+  await post(info, { type: 'node-rename', node: 'design', payload: { title: 'Looks' } });
+  await page.until("document.getElementById('outline-work').textContent.includes('Looks')");
+  assert.equal(await page.evaluate(`${card('bbbb', 'textarea')}.value`), 'We know it well.');
+  await choose('dddd', 'decline');
+  await page.evaluate(`(() => { const s = ${card('dddd', 'select')}; s.value = 'date'; s.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await page.evaluate(`${SEND}.click()`);
+  assert.match(await page.evaluate(ERROR), /“End-to-end tests\?”: choose the date it comes back/);
+  await page.evaluate(`(() => { const d = ${card('dddd', 'input[type=date]')}; d.value = '2027-03-01'; d.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+
+  // "Take the recommendations for the rest" leaves what was chosen; the batch goes at once.
+  await page.evaluate("[...document.querySelectorAll('.inbox-bar button')].find((b) => b.textContent.startsWith('Take')).click()");
+  await write('eeee', 'Yes, in my words.');
+  assert.equal(await page.evaluate(`${SEND}.textContent`), 'Send 4 answers');
+  await page.evaluate(`${SEND}.click()`);
+  await page.until(`${CARDS} === 'aa01'`);
+  assert.equal(await page.evaluate("document.querySelector('.inbox-status').textContent"), 'Sent 4 answers to the agent.');
+  const events = JSON.parse(cli('pending', '--json', '--dir', root).stdout).events.filter((/** @type {any} */ e) => e.batch);
+  assert.deepEqual(events.map((/** @type {any} */ e) => [e.type, e.payload]), [
+    ['answer', { question: 'q-20261217-bbbb', option: 'B', note: 'We know it well.' }],
+    ['accept-suggestion', { question: 'q-20261217-cccc' }],
+    ['decline-suggestion', { question: 'q-20261217-dddd', revisit: { date: '2027-03-01' } }],
+    ['answer', { question: 'q-20261217-eeee', note: 'Yes, in my words.' }],
+  ]);
+  assert.equal(new Set(events.map((/** @type {any} */ e) => e.batch)).size, 1);
+  assert.equal(cli('validate', '--dir', root).status, 0);
+  assert.deepEqual(page.problems, []);
+});
+
+test('the Inbox: verdicts alone don\'t wake the agent, and the page offers to tell it; words on a suggestion go to the chat', { skip }, async (t) => {
+  const m = baseModel();
+  m['questions/q-20261217-cccc-x.md'] = { schema: QUESTION, data: { id: 'q-20261217-cccc', status: 'open', created: T, template: 'text-options', source: 'concern:rate-limiting', prompt: 'Limit login attempts?' }, body: '' };
+  const { root, info } = serve(t, toFiles(m));
+  const page = await launchChrome(t, /** @type {string} */ (chrome));
+  await page.open(info.url);
+  const CARD = 'document.querySelector(\'.card[data-question="q-20261217-cccc"]\')';
+  const SEND = "document.querySelector('.inbox-bar button[type=submit]').click()";
+  const STATUS_LINE = "document.querySelector('.inbox-status').textContent";
+  const pending = () => JSON.parse(cli('pending', '--json', '--dir', root).stdout).events.map((/** @type {any} */ e) => [e.type, e.wake, e.payload.text ?? '']);
+  await page.until(`${CARD} !== null`);
+  await page.evaluate("location.hash = 'inbox'");
+
+  await page.evaluate(`(() => { const r = [...${CARD}.querySelectorAll('input[type=radio]')].at(-1); r.click(); const x = ${CARD}.querySelector('textarea'); x.value = 'Only for sign-up?'; x.dispatchEvent(new Event('input', { bubbles: true })); ${SEND}; })()`);
+  await page.until(`${STATUS_LINE}.startsWith('Sent 1 answer to the agent.')`);
+  assert.deepEqual(pending(), [['chat', true, 'About the suggestion “Limit login attempts?” (q-20261217-cccc): Only for sign-up?']]);
+  assert.equal(await page.evaluate(`${CARD}.querySelector('input:checked')`), null, 'still open, with an empty card');
+
+  // A refused send says why, and keeps the answer to send again.
+  await page.evaluate("window.realFetch = window.fetch; window.fetch = async () => new Response(JSON.stringify({ ok: false, error: 'The files are busy.' }), { status: 503 })");
+  await page.evaluate(`(() => { ${CARD}.querySelector('input[value=accept]').click(); ${SEND}; })()`);
+  await page.until("document.querySelector('.inbox-bar .error').textContent === 'The files are busy.'");
+  assert.equal(await page.evaluate(`${CARD}.querySelector('input:checked').value`), 'accept');
+  assert.equal(pending().length, 1);
+  await page.evaluate(`(() => { window.fetch = window.realFetch; ${SEND}; })()`);
+  await page.until(`${STATUS_LINE}.includes('the next time you write to it')`);
+  await page.evaluate("document.querySelector('.inbox-status button').click()");
+  await page.until(`${STATUS_LINE} === 'Told the agent.'`);
+  assert.deepEqual(pending().slice(1).map((/** @type {any[]} */ e) => e.slice(0, 2)), [['accept-suggestion', false], ['chat', true]]);
   assert.deepEqual(page.problems, []);
 });
 
