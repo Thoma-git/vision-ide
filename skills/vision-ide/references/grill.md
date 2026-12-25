@@ -85,7 +85,8 @@ EOF
 - Put the importance in front, so the user knows where to slow down: *skim*, *check*,
   *decide carefully*, or *your call* (taste: you have no recommendation).
 - Give options only where there are real alternatives: two to four, each with a one-line
-  trade-off. The user can always answer in their own words instead.
+  trade-off. The user can always answer in their own words instead. `vi templates
+  text-options` prints every field, and how to rate options when that helps to compare.
 
 ## answers
 

@@ -3,11 +3,9 @@
 /**
  * vision-ide CLI: the single entry point for every subcommand.
  *
- * The interface is fixed in docs/design.md §7. Commands that aren't built yet are
- * listed anyway, so `--help` always shows the whole interface. Running one of them
- * prints which plan task adds it (docs/plan.md) and exits with code 2.
+ * The interface is fixed in docs/design.md §7.
  *
- * Exit codes: 0 ok · 1 usage error or failure · 2 not implemented yet.
+ * Exit codes: 0 ok · 1 usage error or failure.
  */
 import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -19,7 +17,7 @@ import { skillVersion } from './lib/version.js';
  * @property {string} args     usage synopsis shown after the name
  * @property {string} summary  one line for --help
  * @property {string} task     plan task that implements it (docs/plan.md)
- * @property {(argv: string[]) => Promise<number> | number} [run]
+ * @property {(argv: string[]) => Promise<number> | number} run
  */
 
 /** @type {readonly Command[]} */
@@ -108,7 +106,10 @@ export const COMMANDS = Object.freeze([
     name: 'detect', args: '<concern-id> [--json] [--dir path]', summary: "run one concern's detectors: is it handled, and the evidence", task: 'T2.4',
     run: async (argv) => (await import('./commands/detect.js')).run(argv),
   },
-  { name: 'templates', args: '[name]', summary: 'question and visual template formats', task: 'T1.6' },
+  {
+    name: 'templates', args: '[name]', summary: 'the question formats: list them, or print one with its fields and an example', task: 'T1.6',
+    run: async (argv) => (await import('./commands/templates.js')).run(argv),
+  },
   {
     name: 'render-context', args: '<node-id> [--dir path]', summary: 'everything an agent needs to work on one node, in fixed sections', task: 'T2.8',
     run: async (argv) => (await import('./commands/render-context.js')).run(argv),
@@ -125,8 +126,7 @@ export function helpText() {
   const width = Math.max(...COMMANDS.map((c) => `${c.name} ${c.args}`.trimEnd().length));
   const lines = COMMANDS.map((c) => {
     const usage = `${c.name} ${c.args}`.trimEnd().padEnd(width);
-    const todo = c.run ? '' : `  [planned: ${c.task}]`;
-    return `  ${usage}  ${c.summary}${todo}`;
+    return `  ${usage}  ${c.summary}`;
   });
   return [
     `vision-ide ${version()}`,
@@ -136,7 +136,7 @@ export function helpText() {
     'Commands:',
     ...lines,
     '',
-    'Exit codes: 0 ok, 1 usage error or failure, 2 not implemented yet.',
+    'Exit codes: 0 ok, 1 usage error or failure.',
     '',
   ].join('\n');
 }
@@ -159,10 +159,6 @@ export async function main(argv) {
   if (!command) {
     process.stderr.write(`vision-ide: unknown command "${name}". Run with --help for the list.\n`);
     return 1;
-  }
-  if (!command.run) {
-    process.stderr.write(`vision-ide ${name}: not implemented yet (planned in task ${command.task}).\n`);
-    return 2;
   }
   try {
     return await command.run(rest);

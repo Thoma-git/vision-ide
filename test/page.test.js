@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { findChrome, launchChrome } from './browser.js';
 import { DECISION, QUESTION } from '../skills/vision-ide/scripts/lib/schema.js';
 import { nodeMd } from './helpers.js';
-import { baseModel, commandConcern, data, SMOKE, T, toFiles } from './model.js';
+import { baseModel, commandConcern, data, DEC, DECF, SMOKE, T, toFiles } from './model.js';
 import { agent, CLI, cli, post, serve, startListen, waitFor } from './server-helpers.js';
 
 const chrome = findChrome();
@@ -47,6 +47,10 @@ test('the page: chat to pending, say to the page, offline and terminal banners',
   await waitFor(() => listen.lines().length === 1, 3000, 'the wake line');
   assert.equal(cli('pending', '--dir', root).stdout, '#1 chat @auth: "Hello from the browser"\nwhen handled: vision-ide ack 1\n');
   await page.until(`${STATUS} === 'working'`);
+  const WAITS = "(document.querySelector('.msg-user .waits')?.textContent ?? '')";
+  await page.until(`${WAITS} === 'with the agent'`);
+  assert.equal(await page.evaluate("document.querySelector('.msg-user .link').textContent"), 'Auth');
+  assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.msg-user p')).borderTopWidth"), '0px', 'a message, not a button');
   assert.equal(await page.evaluate("document.querySelectorAll('.msg-user').length"), 1, 'shown once, though it came back on the stream too');
 
   // A `say` reply appears, rendered as markdown (tables too); HTML in it stays text.
@@ -61,7 +65,7 @@ test('the page: chat to pending, say to the page, offline and terminal banners',
   assert.equal(await page.evaluate("document.querySelectorAll('#messages img').length"), 0);
   assert.match(await page.evaluate("document.querySelector('.msg-agent').textContent"), /<img src=x onerror="document.title=1">/);
   cli('ack', '1', '--dir', root);
-  await page.until(`${STATUS} === 'waiting'`);
+  await page.until(`${STATUS} === 'waiting' && ${WAITS} === ''`);
 
   // Stopping the listener shows the offline banner.
   listen.child.kill('SIGTERM');
@@ -387,6 +391,60 @@ test('the Inbox: verdicts alone don\'t wake the agent, and the page offers to te
   await page.evaluate("document.querySelector('.inbox-status button').click()");
   await page.until(`${STATUS_LINE} === 'Told the agent.'`);
   assert.deepEqual(pending().slice(1).map((/** @type {any[]} */ e) => e.slice(0, 2)), [['accept-suggestion', false], ['chat', true]]);
+  assert.deepEqual(page.problems, []);
+});
+
+test('the decisions log, the chat on its own, and the banner for what is out of date', { skip }, async (t) => {
+  const m = baseModel();
+  Object.assign(data(m, DECF), { revisit: { date: '2026-12-18' }, nodes: ['backend-auth'] });
+  /** @param {string} id @param {Record<string, unknown>} more @param {string} body */
+  const decision = (id, more, body) => {
+    m[`decisions/${id}-x.md`] = { schema: DECISION, data: { id, ...more }, body };
+  };
+  decision('d-20261218-aaaa', { title: 'No <i>animations</i>', status: 'declined', created: '2026-12-18T10:00:00Z' }, 'They distract.');
+  decision('d-20261201-bbbb', { title: 'Use tokens', status: 'superseded', created: '2026-12-01T10:00:00Z', superseded_by: DEC }, '');
+  const { root, info } = serve(t, toFiles(m));
+  const page = await launchChrome(t, /** @type {string} */ (chrome));
+  await page.open(info.url);
+  await page.evaluate("location.hash = 'decisions'");
+  const LOG = "[...document.querySelectorAll('.log details')].map((x) => x.dataset.decision).join(' ')";
+  await page.until(`${LOG} === 'd-20261218-aaaa ${DEC}'`);
+  /** @param {string} selector @param {string} value @param {string} event */
+  const set = (selector, value, event) => page.evaluate(`(() => { const x = document.querySelector('${selector}'); x.value = '${value}'; x.dispatchEvent(new Event('${event}')); })()`);
+
+  // Filter and search; an address opens a decision that the filter hides.
+  await set('.log-top select', 'due', 'change');
+  assert.equal(await page.evaluate(LOG), DEC);
+  await set('.log-top select', 'current', 'change');
+  await set('.log-top input', 'DISTRACT animations', 'input');
+  assert.equal(await page.evaluate(LOG), 'd-20261218-aaaa');
+  assert.equal(await page.evaluate("document.querySelector('.log strong').textContent"), 'No <i>animations</i>');
+  await page.evaluate("location.hash = 'decisions/d-20261201-bbbb'");
+  await page.until("document.querySelector('.log details[open]')?.dataset.decision === 'd-20261201-bbbb'");
+  await page.evaluate("[...document.querySelectorAll('.log details[open] button')].at(-1).click()");
+  await page.until(`document.querySelector('.log details[data-decision="${DEC}"]').open`);
+  assert.match(await page.evaluate(`document.querySelector('.log details[data-decision="${DEC}"]').innerText`), /look at it again[\s\S]*Back because: 2026-12-18 has come/);
+
+  // Changing one starts a message, and keeps what was being written.
+  await page.evaluate("document.getElementById('input').value = 'One thing.'");
+  await page.evaluate(`document.querySelector('[data-discuss="${DEC}"]').click()`);
+  assert.match(await page.evaluate("document.getElementById('input').value"), new RegExp(`^One thing\\.\\n\\nAbout the decision “.+” \\(${DEC}\\): $`));
+
+  // The banner names it in plain words and leads there; the agent can be asked to go through them.
+  await page.until(shown('banner-stale'));
+  assert.match(await page.evaluate("document.getElementById('banner-stale').textContent"), /may be out of date.*A decision to look at again: /);
+  await page.evaluate("[...document.querySelectorAll('.stale button')].find((b) => b.textContent.startsWith('Ask')).click()");
+  await page.until(`!${shown('banner-stale')}`);
+  assert.match(cli('pending', '--dir', root).stdout, /#1 chat: "Please go through what `lint` lists/);
+
+  // Alone, the chat has the page; no agent listens, so the message waits. Hidden stays hidden.
+  await page.evaluate("location.hash = 'chat'");
+  await page.until("document.getElementById('main').classList.contains('chat-only')");
+  assert.ok(await page.evaluate("document.querySelector('.side').getBoundingClientRect().width === document.getElementById('main').getBoundingClientRect().width"));
+  await page.until("document.querySelector('.msg-user .waits')?.textContent === 'waiting for the agent'");
+  await page.open(info.url);
+  await page.until("performance.getEntriesByType('resource').some((r) => r.name.endsWith('/api/lint') && r.responseEnd > 0)");
+  assert.equal(await page.evaluate(shown('banner-stale')), false);
   assert.deepEqual(page.problems, []);
 });
 

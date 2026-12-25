@@ -17,6 +17,8 @@
       <a href="#work" data-view="work">Work graph</a>
       <a href="#outline" data-view="outline">Outline</a>
       <a href="#inbox" data-view="inbox">Inbox</a>
+      <a href="#decisions" data-view="decisions">Decisions</a>
+      <a href="#chat" data-view="chat">Chat</a>
     </nav>
     <label class="lens">Lens
       <select id="lens"></select>
@@ -36,6 +38,7 @@
       <strong>No agent is listening.</strong> What you send is kept: the agent sees it when you
       run <code>/vision-ide</code> in Claude Code again.
     </p>
+    <div id="banner-stale" class="banner stale" hidden></div>
   </div>
 
   <section id="approvals" class="approvals" aria-labelledby="approvals-title" hidden>
@@ -49,7 +52,7 @@
     <ul id="approvals-list"></ul>
   </section>
 
-  <main>
+  <main id="main">
     <section id="graph" class="graph" aria-labelledby="graph-title" hidden>
       <h2 id="graph-title" class="visually-hidden">Graph</h2>
       <div class="graph-top">
@@ -67,6 +70,10 @@
 
     <section id="inbox" class="inbox" aria-labelledby="inbox-title" hidden>
       <h2 id="inbox-title" class="visually-hidden">Inbox</h2>
+    </section>
+
+    <section id="decisions" class="decisions" aria-labelledby="decisions-title" hidden>
+      <h2 id="decisions-title" class="visually-hidden">Decisions</h2>
     </section>
 
     <section id="outline" class="outline" aria-labelledby="outline-title">

@@ -513,7 +513,7 @@ things: concurrent CLI patches all land, and a patch waits for a held lock.
 ### 5.5 Staleness: `lint` and `archive` (VISION §5.2)
 
 `vi lint [--json]` (`scripts/lib/lint.js`) reports what is no longer true. Findings are
-advice and never block anything, so the exit code is 0. The UI shows them. Rules:
+advice and never block anything, so the exit code is 0. The page shows them in a banner (§10). Rules:
 - `research-expired`: `recheck_after` is before today (UTC).
 - `question-stale`: open for more than 14 days (`LINT_LIMITS`).
 - `decision-orphaned`: every node the decision is linked to is `dropped`. Both link
@@ -695,7 +695,8 @@ and passes the checks in §11.
 | Route | Body → answer |
 |---|---|
 | `GET /api/health` | `{ok, pid, version}` |
-| `GET /api/state` | the whole model; every node and record carries its content `hash` (for `expect`). `pendingCommands`: `[{cmd, hash, concern, file, timeout}]`, the commands concerns run that the user hasn't approved (§11). `lenses`: `[{id, title, group, nodes: [{node, tagged, decisions}]}]`, the concerns some node carries (§8.3). `suggestions`: for each concern with an open suggestion question, `{severity, oneWay, skip_risk, sources, ifDeclined, back}` |
+| `GET /api/state` | the whole model; every node and record carries its content `hash` (for `expect`). `pendingCommands`: `[{cmd, hash, concern, file, timeout}]`, the commands concerns run that the user hasn't approved (§11). `lenses`: `[{id, title, group, nodes: [{node, tagged, decisions}]}]`, the concerns some node carries (§8.3). `suggestions`: for each concern with an open suggestion question, `{severity, oneWay, skip_risk, sources, ifDeclined, back}`. `decisions`: by id, `{revisit, due}`: the trigger in words, and why it is due now |
+| `GET /api/lint` | `{findings, notes}`: what `vi lint --json` prints, run in a process of its own because it asks git about every finished node |
 | `GET /api/stream` | SSE. Frames: `hello` `{version, seq, agent, pending}`; `state` `{version}` (files changed); `events` `{seq, events: [{seq, type, wake, node, result?, summary?}]}`; `chat` `[{seq?, ts, from, node?, text}]`; `agent` (the status snapshot). A comment line every 25 s keeps it open |
 | `POST /api/events` | `[{type, node?, payload, batch?}]` (§6.1) → `{ok, seqs, results}`, or an error that changed nothing (§6.2) |
 | `GET /api/agent` | `{status, handled, listeners, declared, banner, updated}` |
@@ -720,7 +721,7 @@ and passes the checks in §11.
 | `research [words… \| note-id] [--json]` | 2 | look up research notes by key words in their question or summary, each marked fresh or stale, or print one note in full with what cites it (VISION §4.7; §9.3) |
 | `concerns [--moment m] [--node id] [--json]` | 2 | the concerns to raise now (§8.3): at most 5 lines, each with the score, the severity, one-way, the strongest evidence, `skip_risk`, a "BACK" mark when a revisit trigger fired, and when a "no" would return; then a count of what wasn't raised and why. Without a profile, one line pointing at `workflow init`. `--json` adds each suggestion's detector results, sources and ratings, the dropped concerns with reasons, and the lenses |
 | `detect <concern-id> [--json]` | 2 | run one concern's detectors: one line each with its state, confidence and evidence, then whether the concern is handled and by what (§8.2). An unapproved command is `unknown` ("needs approval"); `detect` never approves |
-| `templates [name]` | 1 | template catalogue and schemas, on demand (G10) |
+| `templates [name]` | 1 | the question formats, on demand (G10): one line each, or one in full with its fields, limits, the rating scale and an example patch. They live in `templates/*.json`; v1 has `text-options` |
 | `render-context <node-id>` | 2 | context bundle (VISION §8, items 1–6, plus the children; the playbook and skills join in Phase 5), with a budget warning (§9.5) |
 
 ## 8. The concern engine (Phase 2, "the product")
@@ -1092,6 +1093,17 @@ view.
   or never (G28). Verdicts don't wake the agent (G24): the page says so, and offers to tell
   it when something was accepted. Free text on a suggestion is no verdict: it goes to the
   chat, and the question stays open.
+- **Decisions** (T1.6; `ui/views/decisions.js`): the log, newest first, with a search over
+  titles, reasons, alternatives, nodes and concerns, and a filter (in force, accepted,
+  declined, to look at again, replaced). Read-only: "Discuss or change it" starts a chat
+  message about it, since changing a decision is a conversation. `#decisions/<id>` opens one.
+- **Chat** (T1.6; `ui/views/chat.js`): beside every view, or alone at `#chat`. Days are
+  separated, and a message about a node links to it. A message after `handled` is marked
+  "with the agent", or "waiting for the agent" while none listens.
+- **Lint banner** (T1.6; `ui/views/stale.js`): one line that opens into the findings, in
+  the user's terms and linked, with a button that asks the agent to go through them. It is
+  fetched when the page connects and 2 s after the files change. "Hide" lasts until there is
+  a new finding.
 - **Outline** (`ui/views/outline.js`): both graphs as nested lists with computed statuses;
   parts open and close, and the arrow keys move through them.
 - `ui/digest.js` works out what the views share once per change of the files.

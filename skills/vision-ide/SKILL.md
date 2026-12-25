@@ -31,9 +31,9 @@ Claude Code can't check a command that contains `{` followed by a quote, and ask
 every such command, whatever the rules say. So write patches in YAML (the data model
 shows how), and keep `{"` out of `say` text too.
 
-For now the page has the chat, your status, and the system map and work graph, drawn from
-the files and as a text outline, and an Inbox: every stored question is a card there,
-answered with a click.
+The page draws everything from the files: the system map, the work graph, a text outline,
+an Inbox (every stored question is a card there, answered with a click), the log of
+decisions, and the chat with your status. A banner lists what `vi lint` finds.
 
 **Workflows** are recipes for the bigger jobs: steps, and what to do at each. `vi workflow`
 lists them with when each applies; `vi workflow <id>` prints one in full. When one
@@ -113,8 +113,7 @@ terminal" on the page (after about six seconds, while the user is away from the 
 - **Grill in rounds** (`vi workflow grill`). When information is missing, ask the whole
   current set of questions at once, each with a recommended answer. Stored questions
   show in the page's Inbox: point to them in one short `say` rather than repeating them.
-  Facts are your job (read the code, research);
-  decisions are the user's.
+  Facts are your job (read the code, research); decisions are the user's.
 - **Record decisions.** Answers to stored questions go in with `vi answer`, one call per
   round, whether the user answered in the chat or here. Answers given on the page are
   recorded already: `pending` shows the decision after `⇒`. For a decision made in
@@ -152,6 +151,7 @@ terminal" on the page (after about six seconds, while the user is away from the 
 | `vi workflow [id]` | list the workflows, or print one with what to do at each step |
 | `vi next` | what to work on: ready leaves, blocking questions, what to work out, the critical path |
 | `vi answer [<question-id> <choice> [note]]` | record the user's answers (a round: a YAML list on stdin) |
+| `vi templates [name]` | the question formats: fields, limits, what the ratings mean, an example |
 | `vi concerns [--moment m] [--node id]` | the concerns to raise now, ranked (at most 5), with evidence |
 | `vi detect <concern-id>` | is a concern handled? Each detector's state and evidence |
 | `vi research [words \| note-id]` | earlier research: notes by key words, fresh or stale; or one note in full |

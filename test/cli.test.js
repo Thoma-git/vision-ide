@@ -1,11 +1,16 @@
 // @ts-check
 // T0.1 acceptance: the CLI exists and `--help` shows the whole planned interface
-// (docs/design.md §7), even before the commands are built.
+// (docs/design.md §7).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { makeVisionDir } from './helpers.js';
+import { formatTemplate, loadTemplates } from '../skills/vision-ide/scripts/commands/templates.js';
+import { applyPatch } from '../skills/vision-ide/scripts/lib/patch.js';
+import { QUESTION } from '../skills/vision-ide/scripts/lib/schema.js';
+import { parseYamlMap } from '../skills/vision-ide/scripts/lib/yaml-io.js';
 import { COMMANDS } from '../skills/vision-ide/scripts/vision-ide.mjs';
 
 const CLI = fileURLToPath(new URL('../skills/vision-ide/scripts/vision-ide.mjs', import.meta.url));
@@ -52,12 +57,28 @@ test('an unknown command exits 1 with a hint', () => {
   assert.match(r.stderr, /unknown command "frobnicate"/);
 });
 
-test('a planned but unbuilt command exits 2 and names its task', () => {
-  const unbuilt = COMMANDS.find((c) => !c.run);
-  assert.ok(unbuilt, 'expected at least one unbuilt command in T0.1');
-  const r = run(unbuilt.name);
-  assert.equal(r.status, 2);
-  assert.match(r.stderr, new RegExp(`planned in task ${unbuilt.task}`));
+test('templates: the list, one in full, and an unknown name', () => {
+  assert.match(run('templates').stdout, /^text-options: .+\n$/);
+  const one = run('templates', 'text-options');
+  assert.equal(one.status, 0, one.stderr);
+  assert.match(one.stdout, /^ {2}options\[\]\.ratings: .*lower is better/m);
+  assert.doesNotMatch(one.stdout, /\{\s*["']/, "Claude Code can't check a command with these");
+  const none = run('templates', 'nope');
+  assert.equal(none.status, 1);
+  assert.match(none.stderr, /there is no template "nope" \(there are: text-options\)/);
+});
+
+test('templates: every field exists in the schema, and the example goes through patch', async (t) => {
+  for (const template of loadTemplates().values()) {
+    const fields = /** @type {any} */ (QUESTION.fields);
+    for (const name of Object.keys(template.fields)) {
+      const [field, inner] = name.split('[].');
+      assert.ok(inner ? fields[field]?.of?.fields?.[inner] : fields[field], `${template.id}: ${name}`);
+    }
+    const example = formatTemplate(template).split('As a patch:\n')[1];
+    const result = await applyPatch(makeVisionDir(t, { 'README.md': '# x\n' }), parseYamlMap(example));
+    assert.ok(result.ok, JSON.stringify(result.errors));
+  }
 });
 
 test('importing the CLI module does not run it', async () => {

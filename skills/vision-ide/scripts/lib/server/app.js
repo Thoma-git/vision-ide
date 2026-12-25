@@ -7,6 +7,7 @@
  *   GET  /             the page (assets/ui/index.html); /ui/*, /shared/*, /vendor/* assets
  *   GET  /api/health   {ok, pid, version}; clients use it to tell our server from a reused pid
  *   GET  /api/state    the whole model as JSON, with the commands awaiting approval
+ *   GET  /api/lint     what has gone stale (`vision-ide lint --json`)
  *   GET  /api/stream   server-sent events: hello, state (files changed), events, chat,
  *                      agent; `?client=listen` marks the connection as the agent's listener
  *   POST /api/events   events from the page: answers and mechanical edits are applied first
@@ -25,6 +26,7 @@
  * POST bodies must be JSON (415) and at most 1 MB (413). Every response carries the CSP
  * from design §11 and no CORS headers, so other pages can't read anything.
  */
+import { execFile } from 'node:child_process';
 import { timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -34,7 +36,7 @@ import { loadConcerns } from '../concerns.js';
 import { buildIndex } from '../index.js';
 import { contentHash } from '../patch.js';
 import { lenses, suggestionFacts } from '../ranking.js';
-import { revisitContext } from '../revisit.js';
+import { describeRevisit, isoDay, revisitContext, revisitDue } from '../revisit.js';
 import { validateIndex } from '../validate.js';
 import { SKILL_DIR, skillVersion } from '../version.js';
 import { AgentState } from './agent.js';
@@ -93,6 +95,9 @@ export async function startServer({ visionDir, token, port = 0, assetsDir = join
   let stateVersion = 1;
   /** @type {string | null} */
   let stateCache = null;
+  let stateDay = ''; // a trigger may fire at midnight
+  /** @type {Promise<string> | null} a lint run under way */
+  let linting = null;
   let actualPort = 0;
 
   /** @param {string} event @param {unknown} data */
@@ -167,9 +172,20 @@ export async function startServer({ visionDir, token, port = 0, assetsDir = join
     const route = `${req.method} ${url.pathname}`;
     if (route === 'GET /api/health') return json(res, 200, { ok: true, pid: process.pid, version });
     if (route === 'GET /api/state') {
+      const today = isoDay(new Date());
+      if (stateDay !== today) stateCache = null;
+      stateDay = today;
       stateCache ??= JSON.stringify(buildState(visionDir, stateVersion));
       res.writeHead(200, { ...HEADERS, 'content-type': MIME['.json'] });
       return res.end(stateCache);
+    }
+    if (route === 'GET /api/lint') {
+      linting ??= runLint(dirname(visionDir)).finally(() => {
+        linting = null;
+      });
+      const result = await linting;
+      res.writeHead(200, { ...HEADERS, 'content-type': MIME['.json'] });
+      return res.end(result);
     }
     if (route === 'GET /api/stream') {
       const listener = url.searchParams.get('client') === 'listen';
@@ -304,6 +320,17 @@ export async function startServer({ visionDir, token, port = 0, assetsDir = join
 }
 
 /**
+ * `vision-ide lint --json` in a process of its own: it asks git several things about each
+ * finished node, and the server must keep answering meanwhile.
+ * @param {string} root @returns {Promise<string>}
+ */
+function runLint(root) {
+  return new Promise((resolve, reject) => {
+    execFile(process.execPath, [join(SKILL_DIR, 'scripts', 'vision-ide.mjs'), 'lint', '--json', '--dir', root], { timeout: 60_000, maxBuffer: 16 * MAX_BODY }, (err, stdout) => (err ? reject(err) : resolve(stdout)));
+  });
+}
+
+/**
  * The whole model for the page.
  * @param {string} visionDir @param {number} version
  */
@@ -328,6 +355,9 @@ export function buildState(visionDir, version) {
     lenses: concerns.filter((c) => carried[c.id]).map((c) => ({ id: c.id, title: String(c.data.title ?? c.id), group: String(c.data.group ?? 'other'), nodes: carried[c.id] })),
     // by concern id, for the open suggestion questions: the Inbox shows these with them
     suggestions: suggestionFacts(concerns, index, revisit),
+    // by decision id: when it comes back, in words, and why it is due now (empty: it isn't)
+    decisions: Object.fromEntries([...index.records.values()].filter((r) => r.kind === 'decision')
+      .map((r) => [r.id, { revisit: describeRevisit(r.data.revisit), due: revisitDue(r.data, revisit) }])),
     validation: validateIndex(index),
   };
 }

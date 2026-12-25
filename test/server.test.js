@@ -10,7 +10,7 @@ import { connect } from 'node:net';
 import { dirname, join } from 'node:path';
 import { startServer } from '../skills/vision-ide/scripts/lib/server/app.js';
 import { makeVisionDir } from './helpers.js';
-import { AUTH, baseModel, data, toFiles } from './model.js';
+import { AUTH, baseModel, data, toFiles, DEC, DECF } from './model.js';
 import { bearer, cli, http, openStream, post, serve, serverInfo } from './server-helpers.js';
 
 /** @typedef {import('../skills/vision-ide/scripts/lib/server/runtime.js').ServerInfo} ServerInfo */
@@ -161,6 +161,19 @@ test('GET /api/state has the lenses: each concern some node carries, with its ti
   const { info } = serve(t, toFiles(m));
   const state = JSON.parse((await http(info, { path: '/api/state', headers: bearer(info) })).text);
   assert.deepEqual(state.lenses, [{ id: 'rate-limiting', title: 'Rate limiting', group: 'security', nodes: [{ node: 'backend-auth', tagged: true, decisions: [] }] }]);
+});
+
+test('GET /api/state says when each decision comes back; GET /api/lint is what lint finds', async (t) => {
+  const m = baseModel();
+  data(m, DECF).revisit = { date: '2026-12-18', node_done: 'auth' };
+  const { root, info } = serve(t, toFiles(m));
+  const state = JSON.parse((await http(info, { path: '/api/state', headers: bearer(info) })).text);
+  assert.deepEqual(state.decisions, { [DEC]: { revisit: 'on 2026-12-18, or when auth is done', due: ['2026-12-18 has come'] } });
+  const lint = await http(info, { path: '/api/lint', headers: bearer(info) });
+  assert.equal(lint.status, 200);
+  assert.deepEqual(JSON.parse(lint.text), JSON.parse(cli('lint', '--json', '--dir', root).stdout));
+  assert.ok(JSON.parse(lint.text).findings.some((/** @type {any} */ f) => f.rule === 'decision-revisit-due'));
+  assert.equal((await http(info, { path: '/api/lint' })).status, 401);
 });
 
 test('GET /api/chat returns the history: user messages and say replies, oldest first', async (t) => {

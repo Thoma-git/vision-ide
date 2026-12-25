@@ -1,28 +1,27 @@
 // @ts-check
 /**
- * The page (design §10): agent status, chat, the system map and the work graph
- * (views/graph.js), a text outline of both (views/outline.js), the panel of the selected
- * node (views/panel.js), the Inbox (views/inbox.js), the concern lens, and the offline and
- * "needs you in the terminal" banners. It is also where the user approves the commands
- * concerns want to run (T2.4; G21): the only place they can be approved.
+ * The page (design §10): the agent's status, the views (views/*.js), the concern lens,
+ * and the banners. It is also where the user approves the commands concerns want to run
+ * (T2.4; G21): the only place they can be approved.
  *
- * The address says which view is open: `#system`, `#work`, `#outline`, `#inbox`, with
- * `#work/<id>` for a view drilled into a node and `#inbox/<id>` for one question, so the
+ * The address says which view is open (VIEWS), with `#work/<id>` for a view drilled into a
+ * node, `#inbox/<id>` for one question and `#decisions/<id>` for one decision, so the
  * browser's back button works.
  *
  * Everything from the files or the agent is inserted as text (textContent, or the
  * DOM-building markdown renderer), never as HTML.
  */
 import { linkedNodes } from '../shared/links.js';
-import { digest } from './digest.js';
+import { digest, titleOf } from './digest.js';
 import { el } from './dom.js';
-import { renderMarkdown } from './markdown.js';
+import { ChatView } from './views/chat.js';
+import { DecisionsView } from './views/decisions.js';
 import { GraphView } from './views/graph.js';
 import { InboxView } from './views/inbox.js';
 import { OutlineView } from './views/outline.js';
 import { PanelView } from './views/panel.js';
+import { StaleView } from './views/stale.js';
 
-/** @typedef {{ seq?: number, ts: string, from: 'user' | 'agent', node?: string, text: string }} ChatEntry */
 /** @typedef {{ status: string, handled: number, listeners: number, banner: { message: string, at: string } | null }} Agent */
 /** @typedef {{ cmd: string, hash: string, concern: string, file: string, timeout: number }} PendingCommand */
 /**
@@ -37,6 +36,8 @@ const STATUS_TEXT = /** @type {Record<string, string>} */ ({
   'needs-you': 'Needs you in the terminal',
 });
 
+const VIEWS = ['system', 'work', 'outline', 'inbox', 'decisions', 'chat'];
+
 /** @param {string} id @returns {any} */
 const byId = (id) => document.getElementById(id);
 
@@ -48,8 +49,6 @@ let current = null;
 let lens = '';
 /** @type {string | null} the node the next message is about */
 let selected = null;
-/** chat entries already shown */
-const seen = new Set();
 let stateRequest = 0;
 /** @type {GraphView} */
 let graphView;
@@ -59,6 +58,14 @@ let outlineView;
 let panelView;
 /** @type {InboxView} */
 let inboxView;
+/** @type {DecisionsView} */
+let decisionsView;
+/** @type {ChatView} */
+let chatView;
+/** @type {StaleView} */
+let staleView;
+/** @type {ReturnType<typeof setTimeout> | undefined} */
+let staleTimer;
 
 // ---- the server connection ---------------------------------------------------------
 
@@ -68,13 +75,17 @@ function connect() {
     const hello = JSON.parse(/** @type {MessageEvent} */ (ev).data);
     byId('banner-connection').hidden = true;
     showAgent(hello.agent);
-    loadState();
+    loadState().then(loadStale);
     loadChat();
   });
-  stream.addEventListener('state', () => loadState());
+  stream.addEventListener('state', () => {
+    loadState();
+    clearTimeout(staleTimer);
+    staleTimer = setTimeout(loadStale, 2000); // once a run of changes is over
+  });
   stream.addEventListener('agent', (ev) => showAgent(JSON.parse(/** @type {MessageEvent} */ (ev).data)));
   stream.addEventListener('chat', (ev) => {
-    for (const entry of JSON.parse(/** @type {MessageEvent} */ (ev).data)) addMessage(entry);
+    for (const entry of JSON.parse(/** @type {MessageEvent} */ (ev).data)) chatView.add(entry);
   });
   stream.addEventListener('error', () => {
     byId('banner-connection').hidden = false;
@@ -87,7 +98,7 @@ function connect() {
 /**
  * Send events; on a refusal nothing was changed.
  * @param {{ type: string, node?: string, batch?: string, payload: Record<string, unknown> }[]} events
- * @returns {Promise<void>}
+ * @returns {Promise<{ seqs: number[] }>}
  */
 async function postEvents(events) {
   let res;
@@ -96,7 +107,7 @@ async function postEvents(events) {
   } catch {
     throw new Error("Couldn't reach the server; nothing was sent.");
   }
-  if (res.ok) return;
+  if (res.ok) return res.json();
   const reply = await res.text();
   let message = reply;
   try {
@@ -129,6 +140,8 @@ async function loadState() {
   graphView.setDigest(current);
   outlineView.setDigest(current);
   inboxView.setDigest(current);
+  decisionsView.setDigest(current);
+  chatView.nameNodes();
   const open = inboxView.cards.size;
   document.querySelector('.tabs a[data-view=inbox]')?.replaceChildren('Inbox', ...(open ? [el('span', { class: 'badge' }, String(open))] : []));
   showSelection();
@@ -136,9 +149,17 @@ async function loadState() {
 
 async function loadChat() {
   const { entries } = await getJson('/api/chat');
-  byId('messages').replaceChildren();
-  seen.clear();
-  for (const entry of entries) addMessage(entry);
+  chatView.setEntries(entries);
+}
+
+/** What `lint` finds. It is advice: when it can't be had, the page does without. */
+async function loadStale() {
+  try {
+    const { findings } = await getJson('/api/lint');
+    if (current) staleView.set(findings, current);
+  } catch {
+    // the lost-connection banner says it, or server.log
+  }
 }
 
 // ---- agent status and banners ------------------------------------------------------
@@ -151,6 +172,7 @@ function showAgent(agent) {
   byId('banner-offline').hidden = agent.listeners > 0;
   byId('banner-terminal').hidden = !agent.banner;
   byId('banner-terminal-message').textContent = agent.banner?.message ?? '';
+  chatView.setAgent(agent);
 }
 
 // ---- outline -----------------------------------------------------------------------
@@ -185,6 +207,12 @@ function openNode(id) {
 function openQuestion(id) {
   if (location.hash === `#inbox/${id}`) inboxView.reveal(id);
   else location.hash = `inbox/${id}`;
+}
+
+/** Open the log at a decision. @param {string} id */
+function openDecision(id) {
+  if (location.hash === `#decisions/${id}`) decisionsView.reveal(id);
+  else location.hash = `decisions/${id}`;
 }
 
 function showSelection() {
@@ -231,10 +259,10 @@ function renderLenses() {
 
 // ---- which view is open ---------------------------------------------------------------
 
-/** @returns {'system' | 'work' | 'outline' | 'inbox'} */
+/** @returns {string} */
 function openView() {
   const view = location.hash.slice(1).split('/')[0];
-  return view === 'work' || view === 'outline' || view === 'inbox' ? view : 'system';
+  return VIEWS.includes(view) ? view : 'system';
 }
 
 function route() {
@@ -244,13 +272,14 @@ function route() {
     if (tab.getAttribute('data-view') === open) tab.setAttribute('aria-current', 'page');
     else tab.removeAttribute('aria-current');
   }
-  byId('outline').hidden = open !== 'outline';
-  byId('inbox').hidden = open !== 'inbox';
+  for (const view of ['outline', 'inbox', 'decisions']) byId(view).hidden = open !== view;
+  byId('main').classList.toggle('chat-only', open === 'chat'); // it is beside every other view
   const graph = open === 'system' || open === 'work';
   byId('graph').hidden = !graph;
   graphView.visible = graph;
   if (graph) graphView.show(open, node || null);
   if (open === 'inbox' && node) inboxView.reveal(node);
+  if (open === 'decisions' && node) decisionsView.reveal(node);
 }
 
 // ---- commands awaiting approval (G21) -------------------------------------------------
@@ -281,80 +310,22 @@ async function onApprove(ev) {
   }
 }
 
-// ---- chat --------------------------------------------------------------------------
-
-/** @param {ChatEntry} entry */
-function addMessage(entry) {
-  const key = entry.from === 'user' && entry.seq !== undefined ? `user#${entry.seq}` : `${entry.from}|${entry.ts}|${entry.text}`;
-  if (seen.has(key)) return;
-  seen.add(key);
-  const list = byId('messages');
-  const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
-  const time = new Date(entry.ts);
-  const meta = el('div', { class: 'meta' },
-    el('span', {}, entry.from === 'agent' ? 'Agent' : 'You'),
-    ...(entry.node ? [el('span', {}, `@${entry.node}`)] : []),
-    el('time', { datetime: entry.ts }, Number.isNaN(time.getTime()) ? '' : time.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })));
-  const body = entry.from === 'agent' ? el('div', { class: 'md' }, renderMarkdown(String(entry.text))) : el('p', { class: 'plain' }, String(entry.text));
-  list.append(el('li', { class: `msg msg-${entry.from}` }, meta, body));
-  if (atBottom) list.scrollTop = list.scrollHeight;
-}
-
-/** @param {SubmitEvent} ev */
-async function onSend(ev) {
-  ev.preventDefault();
-  const input = byId('input');
-  const text = input.value.trim();
-  if (!text) return;
-  const button = byId('send');
-  const error = byId('send-error');
-  button.disabled = true;
-  error.textContent = '';
-  const node = selected;
-  try {
-    const res = await fetch('/api/events', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify([{ type: 'chat', ...(node ? { node } : {}), payload: { text } }]),
-    });
-    const reply = await res.text();
-    /** @type {any} */
-    let body = null;
-    try {
-      body = JSON.parse(reply);
-    } catch {
-      // a plain-text error
-    }
-    if (!res.ok) {
-      error.textContent = body?.error ?? reply ?? `The server answered ${res.status}.`;
-      return;
-    }
-    input.value = '';
-    // The stream shows it too; this covers a send while the stream is reconnecting.
-    addMessage({ seq: body.seqs[0], ts: new Date().toISOString(), from: 'user', ...(node ? { node } : {}), text });
-  } catch {
-    error.textContent = "Couldn't reach the server; your message was not sent.";
-  } finally {
-    button.disabled = false;
-    input.focus();
-  }
-}
-
-/** @param {KeyboardEvent} ev */
-function onKey(ev) {
-  if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) {
-    ev.preventDefault();
-    byId('composer').requestSubmit();
-  }
-}
-
 document.addEventListener('DOMContentLoaded', () => {
-  byId('composer').addEventListener('submit', onSend);
-  byId('input').addEventListener('keydown', onKey);
+  chatView = new ChatView({
+    onNode: select, title: (id) => (current?.nodes.has(id) ? titleOf(current, id) : null), about: () => selected, send: postEvents,
+  });
   graphView = new GraphView({ onSelect: toggleSelect });
   outlineView = new OutlineView(byId('outline'), { onSelect: toggleSelect });
   panelView = new PanelView(byId('panel'), { onOpen: openNode, onAnswer: openQuestion, onClose: () => select(null) });
-  inboxView = new InboxView(byId('inbox'), { onNode: select, send: postEvents });
+  inboxView = new InboxView(byId('inbox'), { onNode: select, send: async (events) => void await postEvents(events) });
+  decisionsView = new DecisionsView(byId('decisions'), {
+    onNode: select, onDecision: openDecision,
+    onDiscuss: (r) => chatView.draft(`About the decision “${r.data.title}” (${r.id}): `),
+  });
+  staleView = new StaleView(byId('banner-stale'), {
+    onNode: openNode, onDecision: openDecision, onQuestion: openQuestion,
+    tell: async (text) => void await postEvents([{ type: 'chat', payload: { text } }]),
+  });
   byId('lens').addEventListener('change', () => {
     lens = byId('lens').value;
     showSelection();
