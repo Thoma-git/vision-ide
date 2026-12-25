@@ -9,10 +9,12 @@
  * state → makeModel → liftView, foldChains (shared/) → ELK in a Web Worker → SVG (graph/draw.js).
  */
 import { foldChains } from '../../shared/chains.js';
-import { criticalEdges, criticalPath, readyFrontier } from '../../shared/frontier.js';
-import { lineage, makeModel } from '../../shared/graph.js';
+import { criticalEdges } from '../../shared/frontier.js';
+import { lineage } from '../../shared/graph.js';
 import { liftView } from '../../shared/lift.js';
+import { holdsAny } from '../../shared/links.js';
 import { displayStatus, isFinished, statusCounts } from '../../shared/rollup.js';
+import { plural, titleOf, words } from '../digest.js';
 import { el } from '../dom.js';
 import { Drawing, headerWidth } from '../graph/draw.js';
 import { readLayout, toElk } from '../graph/elk-graph.js';
@@ -22,18 +24,11 @@ import { readLayout, toElk } from '../graph/elk-graph.js';
 /** @typedef {import('../../shared/lift.js').View} View */
 /** @typedef {import('../graph/draw.js').NodeInfo} NodeInfo */
 /** @typedef {'system' | 'work'} Graph */
-/** @typedef {{ nodes: any[], records: any[] }} State */
+/** @typedef {import('../digest.js').Digest} Digest */
 
 const NAMES = { system: 'System map', work: 'Work graph' };
 /** Work flows left to right; the system map is read from the top (design §10). */
 const DIRECTIONS = /** @type {const} */ ({ system: 'DOWN', work: 'RIGHT' });
-
-/** @type {Record<string, string>} edge kinds as words between two titles */
-const WORDS = { 'depends-on': 'depends on', 'reads-writes': 'reads and writes', emits: 'emits to', 'deploys-to': 'deploys to' };
-const words = (/** @type {string} */ kind) => WORDS[kind] ?? kind;
-
-/** @param {number} n @param {string} word */
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /** @param {string} id @returns {any} */
 const byId = (id) => document.getElementById(id);
@@ -46,12 +41,12 @@ export class GraphView {
     const ELK = /** @type {any} */ (globalThis).ELK;
     this.elk = new ELK({ workerUrl: '/vendor/elkjs/elk-worker.min.js' });
     this.elk.layout({ id: 'warm-up', children: [], edges: [] }).catch(() => {});
+    /** @type {Digest | null} */
+    this.digest = null;
     /** @type {Model | null} */
     this.model = null;
     /** @type {View | null} what was last drawn, or is being laid out */
     this.view = null;
-    /** @type {Map<string, number>} open questions by node */
-    this.questions = new Map();
     /** @type {Graph} */
     this.graph = 'system';
     /** @type {string | null} */
@@ -69,6 +64,10 @@ export class GraphView {
     this.criticalEdges = new Set();
     /** @type {string | null} */
     this.selected = null;
+    /** @type {Set<string>} the selected node's nodes in the other graph */
+    this.linked = new Set();
+    /** @type {Set<string> | null} the nodes of the chosen lens */
+    this.lens = null;
     for (const name of ['ready', 'critical']) {
       const button = byId(`toggle-${name}`);
       button.addEventListener('click', () => {
@@ -106,19 +105,15 @@ export class GraphView {
     });
   }
 
-  /** @param {State} state */
-  setState(state) {
-    this.model = makeModel(state.nodes, state.records);
-    const path = criticalPath(this.model);
-    this.ready = new Set(readyFrontier(this.model));
-    this.critical = new Set(path);
-    this.criticalEdges = criticalEdges(this.model, path);
+  /** @param {Digest} digest */
+  setDigest(digest) {
+    this.digest = digest;
+    this.model = digest.model;
+    this.ready = digest.ready;
+    this.critical = new Set(digest.criticalPath);
+    this.criticalEdges = criticalEdges(digest.model, digest.criticalPath);
     byId('toggle-ready').textContent = `Can start now (${this.ready.size})`;
-    byId('toggle-critical').textContent = `Critical path (${path.length})`;
-    this.questions = new Map();
-    for (const r of state.records) {
-      if (r.kind === 'question' && r.data.status === 'open') this.questions.set(r.data.node, (this.questions.get(r.data.node) ?? 0) + 1);
-    }
+    byId('toggle-critical').textContent = `Critical path (${this.critical.size})`;
     this.render();
   }
 
@@ -130,10 +125,26 @@ export class GraphView {
     this.render();
   }
 
-  /** @param {string | null} id */
-  select(id) {
-    this.selected = id;
-    this.drawing.select(this.shownAs(id));
+  /** @param {{ selected: string | null, linked: Set<string>, lens: Set<string> | null }} marks */
+  setMarks({ selected, linked, lens }) {
+    Object.assign(this, { selected, linked, lens });
+    this.mark();
+  }
+
+  /** Show the selection, its links and the lens on what is drawn; nothing moves. */
+  mark() {
+    const { model, view } = this;
+    this.drawing.select(this.shownAs(this.selected));
+    byId('graph-canvas').classList.toggle('lens-on', this.lens !== null);
+    if (!model || !view) return;
+    const shown = new Map(view.nodes.map((n) => [n.id, n]));
+    /** A closed node or a folded chain stands for all it holds. @param {Set<string>} set */
+    const holds = (set) => (/** @type {string} */ id) => {
+      const n = shown.get(id);
+      return n?.chain ? n.chain.some((s) => set.has(s)) : n?.expanded ? set.has(id) : holdsAny(model, set, id);
+    };
+    this.drawing.mark('linked', holds(this.linked));
+    this.drawing.mark('in-lens', holds(this.lens ?? new Set()));
   }
 
   /** The block that holds a step, when its chain is folded. @param {string | null} id @returns {string | null} */
@@ -143,16 +154,21 @@ export class GraphView {
 
   /** Open the level a node is on, and show it there. @param {string} id */
   goTo(id) {
-    const parent = this.model?.nodes.get(id)?.parent;
+    const node = this.model?.nodes.get(id);
+    if (!node) return;
     this.target = id;
-    const hash = parent ? `#${this.graph}/${parent}` : `#${this.graph}`;
+    if (node.graph === this.graph && this.view?.nodes.some((n) => n.id === id || n.chain?.includes(id))) {
+      this.render(); // it is on screen: stay on this level
+      return;
+    }
+    const hash = `#${node.graph}${node.parent ? `/${node.parent}` : ''}`;
     if (location.hash === hash) this.render();
     else location.hash = hash;
   }
 
   /** @param {string} id @returns {string} */
   title(id) {
-    return String(this.model?.nodes.get(id)?.data.title ?? id);
+    return this.digest ? titleOf(this.digest, id) : id;
   }
 
   /** @param {Model} model @param {string} id @returns {NodeInfo} */
@@ -190,7 +206,7 @@ export class GraphView {
 
   /** @param {string[]} ids @returns {string[]} */
   asked(ids) {
-    const n = ids.reduce((sum, id) => sum + (this.questions.get(id) ?? 0), 0);
+    const n = ids.reduce((sum, id) => sum + (this.digest?.questions.get(id) ?? 0), 0);
     return n ? [plural(n, 'question')] : [];
   }
 
@@ -247,6 +263,7 @@ export class GraphView {
       edgeTitle: (r) => this.sentences(r.line.edges).join('\n'),
       isCritical: ({ line }) => [...line.edges, ...('implied' in line ? line.implied : [])].some((e) => this.criticalEdges.has(e)),
     });
+    this.mark();
     if (this.target && visible.has(this.target)) {
       this.drawing.reveal(this.target);
       this.drawing.focus(this.target);

@@ -263,6 +263,11 @@ export class Drawing {
     }
   }
 
+  /** @param {string} name a class @param {(id: string) => boolean} test */
+  mark(name, test) {
+    for (const [id, g] of this.elements) g.classList.toggle(name, test(id));
+  }
+
   /** Shrink a drawing that is a little too wide; a wider one scrolls. */
   fit() {
     if (!this.layout) return;

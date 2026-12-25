@@ -10,7 +10,7 @@ import { connect } from 'node:net';
 import { dirname, join } from 'node:path';
 import { startServer } from '../skills/vision-ide/scripts/lib/server/app.js';
 import { makeVisionDir } from './helpers.js';
-import { AUTH, baseModel, toFiles } from './model.js';
+import { AUTH, baseModel, data, toFiles } from './model.js';
 import { bearer, cli, http, openStream, post, serve, serverInfo } from './server-helpers.js';
 
 /** @typedef {import('../skills/vision-ide/scripts/lib/server/runtime.js').ServerInfo} ServerInfo */
@@ -153,6 +153,14 @@ test('the page and everything it loads are served, with the CSP', async (t) => {
     assert.match(String(r.headers['content-type']), /** @type {RegExp} */ (type));
   }
   assert.doesNotMatch(page.text, /<script>|\son[a-z]+=|style="/, 'no inline script, handler or style: the CSP would block them');
+});
+
+test('GET /api/state has the lenses: each concern some node carries, with its title, group and nodes', async (t) => {
+  const m = baseModel();
+  data(m, 'system/app/backend/auth/node.md').tags = ['rate-limiting'];
+  const { info } = serve(t, toFiles(m));
+  const state = JSON.parse((await http(info, { path: '/api/state', headers: bearer(info) })).text);
+  assert.deepEqual(state.lenses, [{ id: 'rate-limiting', title: 'Rate limiting', group: 'security', nodes: [{ node: 'backend-auth', tagged: true, decisions: [] }] }]);
 });
 
 test('GET /api/chat returns the history: user messages and say replies, oldest first', async (t) => {

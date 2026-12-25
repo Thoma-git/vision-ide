@@ -30,8 +30,11 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { basename, dirname, extname, join, sep } from 'node:path';
 import { pendingCommands } from '../approvals.js';
+import { loadConcerns } from '../concerns.js';
 import { buildIndex } from '../index.js';
 import { contentHash } from '../patch.js';
+import { lenses } from '../ranking.js';
+import { revisitContext } from '../revisit.js';
 import { validateIndex } from '../validate.js';
 import { SKILL_DIR, skillVersion } from '../version.js';
 import { AgentState } from './agent.js';
@@ -306,6 +309,8 @@ export async function startServer({ visionDir, token, port = 0, assetsDir = join
  */
 export function buildState(visionDir, version) {
   const index = buildIndex(visionDir);
+  const concerns = [...loadConcerns(index).active.values()];
+  const carried = lenses(concerns, index, revisitContext(index, new Date()));
   return {
     version,
     project: basename(dirname(visionDir)),
@@ -318,6 +323,8 @@ export function buildState(visionDir, version) {
     workflows: index.workflows.map(({ file, data }) => ({ file, data })),
     // commands concerns want to run that the user hasn't approved yet (G21; design §11)
     pendingCommands: pendingCommands(index),
+    // the nodes that carry each concern (design §8.3); concerns on no node are left out
+    lenses: concerns.filter((c) => carried[c.id]).map((c) => ({ id: c.id, title: String(c.data.title ?? c.id), group: String(c.data.group ?? 'other'), nodes: carried[c.id] })),
     validation: validateIndex(index),
   };
 }

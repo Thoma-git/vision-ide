@@ -1,7 +1,8 @@
 // @ts-check
 /**
  * The page (design §10): agent status, chat, the system map and the work graph
- * (views/graph.js), a text outline of both, and the offline and "needs you in the
+ * (views/graph.js), a text outline of both (views/outline.js), the panel of the selected
+ * node (views/panel.js), the concern lens, and the offline and "needs you in the
  * terminal" banners. It is also where the user approves the commands concerns want to run
  * (T2.4; G21): the only place they can be approved.
  *
@@ -11,17 +12,19 @@
  * Everything from the files or the agent is inserted as text (textContent, or the
  * DOM-building markdown renderer), never as HTML.
  */
+import { linkedNodes } from '../shared/links.js';
+import { digest } from './digest.js';
 import { el } from './dom.js';
 import { renderMarkdown } from './markdown.js';
 import { GraphView } from './views/graph.js';
+import { OutlineView } from './views/outline.js';
+import { PanelView } from './views/panel.js';
 
 /** @typedef {{ seq?: number, ts: string, from: 'user' | 'agent', node?: string, text: string }} ChatEntry */
 /** @typedef {{ status: string, handled: number, listeners: number, banner: { message: string, at: string } | null }} Agent */
-/** @typedef {{ id: string, graph: string, parent: string | null, children: string[], data: Record<string, any> }} StateNode */
 /** @typedef {{ cmd: string, hash: string, concern: string, file: string, timeout: number }} PendingCommand */
 /**
- * @typedef {{ project: string, roots: Record<string, string[]>, nodes: StateNode[],
- *   records: { id: string, kind: string, data: Record<string, any> }[], pendingCommands: PendingCommand[],
+ * @typedef {import('./digest.js').State & { project: string, pendingCommands: PendingCommand[],
  *   validation: { ok: boolean, errors: unknown[], warnings: unknown[], stats: Record<string, number> } }} State
  */
 
@@ -37,8 +40,10 @@ const byId = (id) => document.getElementById(id);
 
 /** @type {State | null} */
 let model = null;
-/** @type {Map<string, StateNode>} */
-let nodes = new Map();
+/** @type {import('./digest.js').Digest | null} what the views show */
+let current = null;
+/** `concern:<id>`, `group:<name>`, or '' for no lens */
+let lens = '';
 /** @type {string | null} the node the next message is about */
 let selected = null;
 /** chat entries already shown */
@@ -46,6 +51,10 @@ const seen = new Set();
 let stateRequest = 0;
 /** @type {GraphView} */
 let graphView;
+/** @type {OutlineView} */
+let outlineView;
+/** @type {PanelView} */
+let panelView;
 
 // ---- the server connection ---------------------------------------------------------
 
@@ -83,14 +92,16 @@ async function loadState() {
   const state = await getJson('/api/state');
   if (mine !== stateRequest) return; // a newer request is on its way
   model = state;
-  nodes = new Map(state.nodes.map((/** @type {StateNode} */ n) => [n.id, n]));
-  if (selected && !nodes.has(selected)) select(null);
+  current = digest(state);
+  if (selected && !current.nodes.has(selected)) selected = null;
   byId('project').textContent = state.project;
   document.title = `${state.project} · vision-ide`;
-  renderOutline();
+  renderValidation();
   renderApprovals();
-  graphView.setState(state);
-  showContext();
+  renderLenses();
+  graphView.setDigest(current);
+  outlineView.setDigest(current);
+  showSelection();
 }
 
 async function loadChat() {
@@ -114,56 +125,85 @@ function showAgent(agent) {
 
 // ---- outline -----------------------------------------------------------------------
 
-function renderOutline() {
+function renderValidation() {
   if (!model) return;
-  /** @type {Map<string, number>} */
-  const open = new Map();
-  for (const r of model.records) {
-    if (r.kind === 'question' && r.data.status === 'open' && typeof r.data.node === 'string') open.set(r.data.node, (open.get(r.data.node) ?? 0) + 1);
-  }
-  /** @param {string[]} ids @returns {HTMLElement} */
-  const list = (ids) => el('ul', {}, ...ids.flatMap((id) => {
-    const n = nodes.get(id);
-    if (!n) return [];
-    const questions = open.get(id);
-    const button = el('button', { type: 'button', class: 'node', 'data-id': id, 'aria-pressed': String(selected === id) },
-      el('span', { class: 'title' }, String(n.data.title ?? id)),
-      el('span', { class: 'status', 'data-status': String(n.data.status) }, String(n.data.status)),
-      el('span', { class: 'id' }, id),
-      ...(questions ? [el('span', { class: 'count' }, `${questions} open question${questions > 1 ? 's' : ''}`)] : []));
-    return [el('li', {}, button, ...(n.children.length ? [list(n.children)] : []))];
-  }));
-  for (const graph of ['system', 'work']) {
-    const roots = model.roots[graph] ?? [];
-    byId(`outline-${graph}`).replaceChildren(roots.length ? list(roots) : el('p', { class: 'muted' }, 'No nodes yet.'));
-  }
   const v = model.validation;
   byId('validation').textContent = v.ok
     ? `${v.stats.system} system and ${v.stats.work} work nodes; the files are valid.`
     : `${v.errors.length} problem${v.errors.length === 1 ? '' : 's'} in the files: run vision-ide validate.`;
 }
 
-/** @param {Event} ev */
-function onOutlineClick(ev) {
-  const button = /** @type {HTMLElement} */ (ev.target).closest('button.node');
-  if (!(button instanceof HTMLElement)) return;
-  const id = button.dataset.id ?? null;
-  select(selected === id ? null : id);
-}
+// ---- selection and lens: the same in every view ------------------------------------------
 
-/** The node the next message is about, in every view. @param {string | null} id */
+/** The node the panel shows and the next message is about. @param {string | null} id */
 function select(id) {
   selected = id;
-  for (const b of document.querySelectorAll('button.node')) b.setAttribute('aria-pressed', String(b.getAttribute('data-id') === selected));
-  graphView.select(selected);
-  showContext();
+  showSelection();
+}
+
+/** @param {string} id */
+const toggleSelect = (id) => select(selected === id ? null : id);
+
+/** Select a node and show it in the view that is open. @param {string} id */
+function openNode(id) {
+  select(id);
+  if (openView() === 'outline') outlineView.reveal(id);
+  else graphView.goTo(id);
+}
+
+function showSelection() {
+  const linked = new Set(current && selected ? linkedNodes(current.model, selected) : []);
+  const marks = { selected, linked, lens: lensNodes() };
+  graphView.setMarks(marks);
+  outlineView.setMarks(marks);
+  panelView.show(current, selected);
+  const n = selected ? current?.nodes.get(selected) : undefined;
+  byId('context').hidden = !n;
+  byId('context-node').textContent = n ? `${n.data.title} (${n.id})` : '';
+  // The linked nodes are in the other graph: say so on its tab.
+  for (const graph of ['system', 'work']) {
+    const tab = document.querySelector(`.tabs a[data-view=${graph}]`);
+    tab?.querySelector('.badge')?.remove();
+    if (n && n.graph !== graph && linked.size) tab?.append(el('span', { class: 'badge' }, `${linked.size} linked`));
+  }
+}
+
+/** The nodes that carry the chosen concern, or any of its group; null without a lens. */
+function lensNodes() {
+  if (!current || !lens) return null;
+  const [kind, name] = lens.split(':');
+  return new Set(current.lenses.filter((l) => (kind === 'group' ? l.group : l.id) === name).flatMap((l) => l.nodes.map((n) => n.node)));
+}
+
+function renderLenses() {
+  if (!current) return;
+  /** @type {Map<string, import('./digest.js').Lens[]>} */
+  const groups = new Map();
+  for (const l of current.lenses) groups.set(l.group, [...(groups.get(l.group) ?? []), l]);
+  const option = (/** @type {string} */ value, /** @type {string} */ text) => el('option', { value }, text);
+  const count = (/** @type {import('./digest.js').Lens[]} */ ls) => new Set(ls.flatMap((l) => l.nodes.map((n) => n.node))).size;
+  const select = byId('lens');
+  select.replaceChildren(
+    option('', groups.size ? 'None' : 'None yet: no node carries a concern'),
+    ...[...groups].sort(([a], [b]) => a.localeCompare(b)).map(([group, ls]) => el('optgroup', { label: group.replaceAll('-', ' ') },
+      option(`group:${group}`, `All of ${group.replaceAll('-', ' ')} (${count(ls)})`),
+      ...ls.map((l) => option(`concern:${l.id}`, `${l.title} (${l.nodes.length})`)))));
+  select.disabled = groups.size === 0;
+  select.value = lens;
+  if (select.value !== lens) lens = select.value = ''; // no node carries it any more
 }
 
 // ---- which view is open ---------------------------------------------------------------
 
+/** @returns {'system' | 'work' | 'outline'} */
+function openView() {
+  const view = location.hash.slice(1).split('/')[0];
+  return view === 'work' || view === 'outline' ? view : 'system';
+}
+
 function route() {
-  const [view, node] = location.hash.slice(1).split('/');
-  const open = view === 'work' || view === 'outline' ? view : 'system';
+  const node = location.hash.split('/')[1];
+  const open = openView();
   for (const tab of document.querySelectorAll('.tabs a')) {
     if (tab.getAttribute('data-view') === open) tab.setAttribute('aria-current', 'page');
     else tab.removeAttribute('aria-current');
@@ -171,12 +211,6 @@ function route() {
   byId('outline').hidden = open !== 'outline';
   byId('graph').hidden = open === 'outline';
   if (open !== 'outline') graphView.show(open, node || null);
-}
-
-function showContext() {
-  const n = selected ? nodes.get(selected) : undefined;
-  byId('context').hidden = !n;
-  byId('context-node').textContent = n ? `${n.data.title} (${n.id})` : '';
 }
 
 // ---- commands awaiting approval (G21) -------------------------------------------------
@@ -293,10 +327,15 @@ function onKey(ev) {
 document.addEventListener('DOMContentLoaded', () => {
   byId('composer').addEventListener('submit', onSend);
   byId('input').addEventListener('keydown', onKey);
-  graphView = new GraphView({ onSelect: (id) => select(selected === id ? null : id) });
+  graphView = new GraphView({ onSelect: toggleSelect });
+  outlineView = new OutlineView(byId('outline'), { onSelect: toggleSelect });
+  panelView = new PanelView(byId('panel'), { onOpen: openNode, onClose: () => select(null) });
+  byId('lens').addEventListener('change', () => {
+    lens = byId('lens').value;
+    showSelection();
+  });
   window.addEventListener('hashchange', route);
   route();
-  document.querySelector('.outline')?.addEventListener('click', onOutlineClick);
   byId('approvals-list').addEventListener('click', onApprove);
   byId('context-clear').addEventListener('click', () => select(null));
   connect();

@@ -12,7 +12,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { findChrome, launchChrome } from './browser.js';
 import { nodeMd } from './helpers.js';
-import { baseModel, commandConcern, SMOKE, toFiles } from './model.js';
+import { baseModel, commandConcern, data, SMOKE, toFiles } from './model.js';
 import { agent, CLI, cli, post, serve, startListen, waitFor } from './server-helpers.js';
 
 const chrome = findChrome();
@@ -210,6 +210,79 @@ test('the work graph: chains fold and unfold, and what can start and the critica
   // The system map has no chains and no highlights.
   await page.evaluate("location.hash = 'system'");
   await page.until(`${NODES} === 'app' && document.getElementById('graph-toggles').hidden`);
+  assert.deepEqual(page.problems, []);
+});
+
+test('the node panel, linked nodes across the graphs, the concern lens, and the outline by keyboard', { skip }, async (t) => {
+  const m = baseModel();
+  data(m, 'system/app/backend/auth/node.md').tags = ['security'];
+  data(m, `questions/q-20261217-aa01-rate-limit.md`).blocking = true;
+  data(m, 'decisions/d-20261217-k3f9-use-signed-cookies.md').title = 'Use <i>signed</i> cookies';
+  const { info } = serve(t, toFiles(m));
+  const page = await launchChrome(t, /** @type {string} */ (chrome));
+  await page.open(info.url);
+  const NODES = "[...document.querySelectorAll('.g-node')].map((g) => g.dataset.id).join(' ')";
+  const PANEL = "document.getElementById('panel')";
+  /** @param {string} title */
+  const part = (title) => page.evaluate(`[...${PANEL}.querySelectorAll('section')].find((s) => s.querySelector('h4').textContent === ${JSON.stringify(title)})?.querySelector('ul').innerText`);
+  /** @param {string} selector */
+  const click = (selector) => page.evaluate(`document.querySelector(${JSON.stringify(selector)}).dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
+  /** @param {string} name */
+  const marked = (name) => page.evaluate(`[...document.querySelectorAll('.g-node.${name}')].map((g) => g.dataset.id).join(' ')`);
+
+  // The panel says what the files say, as text, and what the node waits for.
+  await page.until(`${NODES} === 'app'`);
+  assert.equal(await page.evaluate(`${PANEL}.hidden`), true);
+  await page.evaluate("location.hash = 'work/auth'");
+  await page.until(`${NODES} === 'auth-login threat-model'`);
+  await click('.g-node[data-id=auth-login] > .g-main');
+  assert.equal(await page.evaluate(`${PANEL}.querySelector('h3').textContent`), 'Login endpoints');
+  assert.equal(await page.evaluate(`${PANEL}.querySelector('.facts').textContent`), 'blocked · task · afk · on the critical path');
+  assert.equal(await part('Waiting for'), 'an answer: Rate-limit login?\nDesign to be finished (through Auth)');
+  assert.equal(await part('Done when'), 'endpoints pass integration tests\nnpm test -- auth');
+  assert.equal(await part('Touches'), 'Authentication\nDatabase');
+  assert.match(await part('Open questions'), /^Rate-limit login\? blocks this/);
+  assert.match(await part('Decisions'), /^Use <i>signed<\/i> cookies accepted/);
+  assert.equal(await page.evaluate(`${PANEL}.querySelectorAll('i').length`), 0);
+
+  // Its links are marked in the other graph, and a link leads there.
+  assert.equal(await page.evaluate("document.querySelector('.tabs a[data-view=system] .badge').textContent"), '2 linked');
+  await page.evaluate("location.hash = 'system/app'");
+  await page.until(`${NODES} === 'backend frontend'`);
+  assert.equal(await marked('linked'), 'backend', 'a closed node stands for its parts');
+  await click('#panel [data-open=backend-auth]');
+  await page.until(`${NODES} === 'backend-auth backend-database' && document.querySelector('.g-node.selected')?.dataset.id === 'backend-auth'`);
+  assert.equal(await part('Work on this'), 'Login endpoints');
+  assert.equal(await part('Connections'), 'reads and writes Database');
+  assert.match(await page.evaluate("document.querySelector('#outline').textContent"), /Login endpoints/);
+
+  // The lens: one group or concern at a time, the rest dimmed, in every view.
+  assert.match(await page.evaluate("[...document.querySelectorAll('#lens option')].map((o) => o.textContent).join('|')"), /^None\|All of security \(1\)\|/);
+  await page.evaluate("(() => { const s = document.getElementById('lens'); s.value = 'group:security'; s.dispatchEvent(new Event('change')); })()");
+  assert.equal(await marked('in-lens'), 'backend-auth');
+  await page.until("getComputedStyle(document.querySelector('.g-node[data-id=backend-database]')).opacity === '0.3'"); // once it has faded in
+  assert.equal(await page.evaluate("document.querySelectorAll('#outline button.node:not(.dim)').length"), 1);
+  assert.equal(await part('Concerns'), 'All of security (tagged)', 'one line for a whole group');
+
+  // The outline: arrow keys move, close and open; what is opened keeps the focus.
+  await page.evaluate("location.hash = 'outline'");
+  await page.until("!document.getElementById('outline').hidden");
+  const ACTIVE = "document.activeElement.closest('li')?.dataset.id";
+  /** @param {string} key */
+  const press = (key) => page.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: '${key}', bubbles: true }))`);
+  await page.evaluate("document.querySelector('#outline button.node[data-id=backend-auth]').focus()");
+  await press('ArrowLeft');
+  assert.equal(await page.evaluate(ACTIVE), 'backend');
+  await press('ArrowLeft');
+  assert.equal(await page.evaluate("document.querySelector('#outline li[data-id=backend] > .twist').getAttribute('aria-expanded')"), 'false');
+  assert.equal(await page.evaluate("document.querySelectorAll('#outline li[data-id=backend] li').length"), 0);
+  await press('ArrowDown');
+  assert.equal(await page.evaluate(ACTIVE), 'frontend', 'over the closed parts');
+  await click('#panel [data-open=backend-database]');
+  assert.equal(await page.evaluate(ACTIVE), 'backend-database', 'a link opens the parts that hold its node');
+
+  await click('#panel header button');
+  assert.equal(await page.evaluate(`${PANEL}.hidden && document.getElementById('context').hidden`), true);
   assert.deepEqual(page.problems, []);
 });
 

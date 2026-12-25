@@ -17,6 +17,9 @@
       <a href="#work" data-view="work">Work graph</a>
       <a href="#outline" data-view="outline">Outline</a>
     </nav>
+    <label class="lens">Lens
+      <select id="lens"></select>
+    </label>
     <span id="agent-status" class="pill" data-status="offline" role="status">Agent offline</span>
   </header>
 
@@ -70,6 +73,9 @@
       <p id="validation" class="muted"></p>
     </section>
 
+    <div class="side">
+    <section id="panel" class="panel" aria-label="The selected node" tabindex="0" hidden></section>
+
     <section class="chat" aria-labelledby="chat-title">
       <h2 id="chat-title" class="visually-hidden">Chat with the agent</h2>
       <ol id="messages" role="log" aria-live="polite"></ol>
@@ -85,6 +91,7 @@
         </div>
       </form>
     </section>
+    </div>
   </main>
 </body>
 </html>

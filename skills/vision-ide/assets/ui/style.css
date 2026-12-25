@@ -74,7 +74,7 @@ main { flex: 1; display: grid; grid-template-columns: minmax(0, 3fr) minmax(320p
 @media (max-width: 800px) {
   body { height: auto; }
   main { grid-template-columns: 1fr; }
-  .chat, .graph { height: 85vh; }
+  .side, .graph { height: 85vh; }
 }
 
 .outline { padding: 8px 20px 20px; border-right: 1px solid var(--line); overflow: auto; }
@@ -89,6 +89,12 @@ main { flex: 1; display: grid; grid-template-columns: minmax(0, 3fr) minmax(320p
 .node .status[data-status="done"] { color: var(--ok); }
 .node .status[data-status="ready"] { color: var(--work); }
 .node .count { color: var(--warn); }
+.node .mark-ready { font-size: 12px; color: var(--work); }
+.node .mark-critical { font-size: 12px; color: var(--crit); }
+.node.linked { border: 1px dashed var(--accent); }
+.node.dim { opacity: .4; }
+.twist { display: inline-block; width: 20px; padding: 0; border: 0; background: none; color: var(--muted); cursor: pointer; }
+span.twist { cursor: default; }
 
 [hidden] { display: none !important; }
 .graph { display: flex; flex-direction: column; min-height: 0; min-width: 0; border-right: 1px solid var(--line); }
@@ -99,6 +105,23 @@ main { flex: 1; display: grid; grid-template-columns: minmax(0, 3fr) minmax(320p
 .toggle[aria-pressed="true"] { color: var(--text); border-color: var(--muted); }
 .toggle-ready[aria-pressed="true"]::before { background: color-mix(in srgb, var(--work) 30%, var(--panel)); border-color: var(--work); }
 .toggle-critical[aria-pressed="true"]::before { border: 2.5px solid var(--crit); }
+.badge { font-size: 11px; font-weight: 600; margin-left: 6px; padding: 1px 6px; border-radius: 999px; background: var(--mine); color: var(--accent); }
+.lens { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.lens select { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; max-width: 15rem; }
+.side { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.side .chat { flex: 1; }
+.panel { flex: 0 1 auto; max-height: 55%; overflow: auto; padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--panel); font-size: 14px; }
+.panel header { display: flex; align-items: baseline; gap: 10px; }
+.panel header .link { margin-left: auto; }
+.panel h3 { margin: 0; font-size: 16px; }
+.panel h4 { margin: 12px 0 2px; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.panel p { margin: 4px 0; }
+.panel .facts, .panel header code { color: var(--muted); font-size: 13px; }
+.panel ul { margin: 0; padding-left: 18px; }
+.panel section .link { padding: 0; text-align: left; text-decoration: underline; }
+.panel a { color: var(--accent); }
+.panel summary { cursor: pointer; }
+.panel .md pre { padding: 8px; border-radius: 6px; background: var(--bg); overflow: auto; }
 .crumbs { list-style: none; display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 10px 20px 6px; }
 .crumbs li + li::before { content: "/"; color: var(--muted); margin-right: 4px; }
 .crumbs a, .around a { color: var(--accent); }
@@ -133,6 +156,10 @@ main { flex: 1; display: grid; grid-template-columns: minmax(0, 3fr) minmax(320p
 /* What can start is filled, the critical path is outlined, so a node can show both. */
 .show-ready .g-node.can-start > .box { fill: color-mix(in srgb, var(--work) 16%, var(--panel)); }
 .show-critical .g-node.critical > .box { stroke: var(--crit); stroke-width: 2; }
+/* Linked to the selected node, in the other graph. */
+.canvas .g-node.linked > .box { stroke: var(--accent); stroke-width: 2.5; stroke-dasharray: 7 4; }
+/* A lens dims what doesn't carry the concern. */
+.lens-on .g-node:not(.in-lens), .lens-on .g-edge, .lens-on .g-border { opacity: .3; }
 /* After the highlights, and at least as specific: selection and focus always show. */
 .canvas .g-node.selected.selected > .box { stroke: var(--accent); stroke-width: 3; }
 .canvas .g-node:has(> .g-main:focus-visible) > .box, .g-tool:focus-visible rect, .g-border:focus-visible rect { stroke: var(--accent); stroke-width: 3; }

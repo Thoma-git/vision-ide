@@ -695,7 +695,7 @@ and passes the checks in §11.
 | Route | Body → answer |
 |---|---|
 | `GET /api/health` | `{ok, pid, version}` |
-| `GET /api/state` | the whole model; every node and record carries its content `hash` (for `expect`). `pendingCommands`: `[{cmd, hash, concern, file, timeout}]`, the commands concerns run that the user hasn't approved (§11) |
+| `GET /api/state` | the whole model; every node and record carries its content `hash` (for `expect`). `pendingCommands`: `[{cmd, hash, concern, file, timeout}]`, the commands concerns run that the user hasn't approved (§11). `lenses`: `[{id, title, group, nodes: [{node, tagged, decisions}]}]`, the concerns some node carries (§8.3) |
 | `GET /api/stream` | SSE. Frames: `hello` `{version, seq, agent, pending}`; `state` `{version}` (files changed); `events` `{seq, events: [{seq, type, wake, node, result?, summary?}]}`; `chat` `[{seq?, ts, from, node?, text}]`; `agent` (the status snapshot). A comment line every 25 s keeps it open |
 | `POST /api/events` | `[{type, node?, payload, batch?}]` (§6.1) → `{ok, seqs, results}`, or an error that changed nothing (§6.2) |
 | `GET /api/agent` | `{status, handled, listeners, declared, banner, updated}` |
@@ -1072,6 +1072,18 @@ view.
   "Critical path" (outlined, with the lines that make it) are two toggles with their
   counts, both on at first; a closed parent or a chain is marked when it holds such a
   leaf. Lanes come from the layered layout.
+- **Selection** (T1.4) is one thing across the page: the node panel shows it, the next
+  message is about it, and the nodes linked to it through `touches` are outlined in the
+  other graph, whose tab says how many there are. A closed parent stands for its parts.
+- **Node panel** (`ui/views/panel.js`), above the chat: status and facts, summary, what it
+  waits for, `done_when`, body, connections, touches or the work on it, parts, open
+  questions, decisions, research, concerns, code. Every node it names is a button that goes
+  there. Read-only for now.
+- **Lens**: a menu of the concern groups and the concerns that some node carries, one at a
+  time; it dims everything else, in the graphs and the outline.
+- **Outline** (`ui/views/outline.js`): both graphs as nested lists with computed statuses;
+  parts open and close, and the arrow keys move through them.
+- `ui/digest.js` works out what the views share once per change of the files.
 - **Status bar** (both graphs): each parent shows its parts' statuses as a stacked bar.
 - **Interactions** (v1): drill in (breadcrumb, edge stubs at the border), expand in
   place, select (highlights linked nodes in the other graph), one lens at a time,

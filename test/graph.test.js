@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { foldChains } from '../skills/vision-ide/assets/shared/chains.js';
 import { criticalEdges, criticalPath, obstacles, readyFrontier } from '../skills/vision-ide/assets/shared/frontier.js';
 import { makeModel } from '../skills/vision-ide/assets/shared/graph.js';
+import { holdsAny, linkedNodes } from '../skills/vision-ide/assets/shared/links.js';
 import { liftView } from '../skills/vision-ide/assets/shared/lift.js';
 import { blockers, displayStatus, isFinished, statusCounts } from '../skills/vision-ide/assets/shared/rollup.js';
 import { buildIndex } from '../skills/vision-ide/scripts/lib/index.js';
@@ -200,6 +201,20 @@ test('lifting: work flows from what comes first; stubs show what a drilled-in vi
 test('a stub names the end outside at the level where the view branches off', () => {
   const m = model({ a: 'fog', 'a/b': 'fog', 'b/c': ['fog', { deps: ['e', 'z'] }], 'a/d': 'fog', 'd/e': 'fog', y: 'fog', 'y/z': 'fog' });
   assert.deepEqual(stubs(liftView(m, { graph: 'work', root: 'b' })), ['in c d depends-on 1', 'in c y depends-on 1']);
+});
+
+// ---- links between the graphs ---------------------------------------------------------------
+
+test('linked nodes: what a work node and its parts touch, and the work on a system node and its parts', (t) => {
+  const index = buildIndex(makeVisionDir(t, toFiles(baseModel())));
+  const m = makeModel(index.nodes.values());
+  assert.deepEqual(linkedNodes(m, 'auth-login'), ['backend-auth', 'backend-database']);
+  assert.deepEqual(linkedNodes(m, 'design'), ['frontend']);
+  assert.deepEqual(linkedNodes(m, 'backend'), ['auth-login'], 'through its parts');
+  assert.deepEqual(linkedNodes(m, 'frontend'), ['design-sheet', 'wireframes']);
+  assert.deepEqual([linkedNodes(m, 'threat-model'), linkedNodes(m, 'nope')], [[], []]);
+  assert.equal(holdsAny(m, new Set(['backend-auth']), 'app'), true);
+  assert.equal(holdsAny(m, new Set(['backend-auth']), 'frontend'), false);
 });
 
 // ---- chains -------------------------------------------------------------------------------
