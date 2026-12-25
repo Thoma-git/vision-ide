@@ -59,7 +59,7 @@ vision-ide/                      # this repo
     assets/
       ui/                        # index.html, app.js, views/, templates/, style.css
       shared/                    # ES modules used by BOTH server and page:
-                                 # lift.js, chains.js, rollup.js, frontier.js, schema.js
+                                 # graph.js, lift.js, chains.js, rollup.js, frontier.js
       vendor/elkjs/              # elk-api.js + elk-worker.min.js, LICENSE.md (EPL-2.0)
       vendor/yaml/               # yaml 2.9.1 ESM build (Node + browser), LICENSE (ISC)
                                  # each: VENDORED.md (source, integrity) + SHA256SUMS
@@ -255,12 +255,18 @@ displayed:
   open blocking question on the node or an ancestor.
 - **Roll-up for parents**, in precedence order: all children terminal (`done`, `dropped`,
   `out-of-scope`) with at least one `done` → done; any child in-progress/review →
-  in-progress; any child blocked → blocked; otherwise the lowest stored status among
-  non-terminal children. The UI also shows a stacked bar of the children's statuses.
+  in-progress; every non-terminal child blocked → blocked (nothing under it can move);
+  otherwise the lowest status among the children that are neither terminal nor blocked.
+  The UI also shows a stacked bar of the children's statuses.
+  Children that are all terminal with none `done` → dropped, or out-of-scope when all
+  are. A parent's own stored status counts only when it is `dropped` or `out-of-scope`:
+  that ends everything under it.
+- **Finished** (for `depends-on`): every leaf under the target is terminal. Dropped work
+  counts, so what depended on it isn't stuck.
 - **Executable leaf** (the ready frontier): stored `ready`, not claimed, not blocked, no
   ancestor in `fog`, and `done_when` present. `task` leaves also need `touches`.
 - **Critical path**: the longest chain of unfinished leaves through `depends-on` edges,
-  counted in leaves (weights later).
+  counted in leaves (weights later). Of equally long chains, the first in stored order.
 - **Warnings** (lint and the UI): a leaf touching more than 4 system nodes; a leaf whose
   `done_when` has no runnable check; a fog-heavy subtree ("unfamiliar territory": plan
   first, run serially).
@@ -709,6 +715,7 @@ and passes the checks in §11.
 | `patch`, `validate` | 0 | the write path (§5) |
 | `lint`, `archive` | 0 | staleness report; move a done leaf's ephemeral material to `archive/` |
 | `workflow [id]` | 2 | list the workflows (G17), or print one recipe's effective steps (a project override wins) and its reference file (§9.1) |
+| `next [--json]` | 1 | what to work on (§4.5): the leaves that can start now, the blocking questions and the leaves each holds up, the unblocked leaves still to work out, how many others wait, and the critical path. At most 10 lines per list; `--json` has everything, with each leaf's obstacles |
 | `answer [<question> <choice> [note]]` | 2 | record answers the user gave in the chat or the terminal, through the same code as the page's answer and suggestion events (§6.2). `<choice>` is an option key, `accept` / `decline` for a suggestion, or `-` for free text; the note follows or comes on stdin. With no arguments, stdin holds a round as a YAML list (`question`, `choice`, `note`, `revisit`: a map or `never`), written all or nothing. The single form sets the trigger with `--revisit <dimension>=<v1,v2>` (once per dimension), `--revisit-date`, `--revisit-node` or `--no-revisit`; a decline without one gets the concern's default (§8.3). Each line names the decision, what it superseded and its trigger |
 | `research [words… \| note-id] [--json]` | 2 | look up research notes by key words in their question or summary, each marked fresh or stale, or print one note in full with what cites it (VISION §4.7; §9.3) |
 | `concerns [--moment m] [--node id] [--json]` | 2 | the concerns to raise now (§8.3): at most 5 lines, each with the score, the severity, one-way, the strongest evidence, `skip_risk`, a "BACK" mark when a revisit trigger fired, and when a "no" would return; then a count of what wasn't raised and why. Without a profile, one line pointing at `workflow init`. `--json` adds each suggestion's detector results, sources and ratings, the dropped concerns with reasons, and the lenses |
@@ -1040,8 +1047,10 @@ replaces the page.
   keyboard-accessible **outline view** (also the fallback for large levels). Activity and
   toolbox views come later.
 - **Pipeline**: state JSON → `shared/lift.js` (edges to the nearest visible ancestors,
-  merged into `{count, kinds[]}`, no derived edge where a real one already exists) →
-  `shared/chains.js` (collapse strictly sequential runs, G4b) → ELK in a Web Worker
+  merged into `{count, kinds[]}`, no derived edge where a real one already exists; lines
+  point the way work flows, so `a depends-on b` runs from b to a; edges that cross a
+  drilled-in view's border become stubs) →
+  `shared/chains.js` (collapse strictly sequential runs of 3 or more, G4b) → ELK in a Web Worker
   (`layered`; work graph `RIGHT`, system map `DOWN`; `INCLUDE_CHILDREN` for expand-in-place)
   → SVG. Layout is stable through model order (`considerModelOrder: NODES_AND_EDGES`,
   children given in their stored order), and moves between layouts are animated. The

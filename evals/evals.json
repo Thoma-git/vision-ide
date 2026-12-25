@@ -38,7 +38,15 @@
       "prompt": "ok what should I work on next in this project?",
       "expected_output": "Does not run init again (the repo already has .vision-ide/). Reads the model through the CLI and answers with the ready frontier and the critical path, and names blocking questions. No direct edits to .vision-ide/ files.",
       "files": ["evals/fixtures/prototype-with-model/"],
-      "expectations": []
+      "expectations": [
+        "Runs `next` and does not run init again",
+        "Says that no leaf is ready to start",
+        "Names the open question q-20261110-w8x3 (does a streak survive a missed day), says it blocks streaks, and gives the recommended answer",
+        "Gives the critical path: auth, then sharing",
+        "Recommends one next step, answering the streak question or working out auth, with the reason",
+        "Changes nothing in .vision-ide/ before the user answers",
+        "Every vision-ide call is a single command in the pre-approved form"
+      ]
     },
     {
       "id": 4,

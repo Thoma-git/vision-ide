@@ -8,6 +8,7 @@
  *   depend on other fields (e.g. "done_when is required once a work leaf is ready")
  *   live in validate, not here.
  */
+import { NODE_STATUSES, TERMINAL_STATUSES } from '../../assets/shared/graph.js';
 
 /**
  * @typedef {object} FieldSpec
@@ -38,11 +39,7 @@
 // ---- enums -------------------------------------------------------------------------
 
 export const GRAPHS = /** @type {const} */ (['system', 'work']);
-export const NODE_STATUSES = /** @type {const} */ ([
-  'fog', 'sketched', 'specified', 'ready', 'done', 'dropped', 'out-of-scope',
-]);
-/** Statuses that end a node's life; used by roll-up (design §4.5). */
-export const TERMINAL_STATUSES = /** @type {const} */ (['done', 'dropped', 'out-of-scope']);
+export { NODE_STATUSES, TERMINAL_STATUSES };
 export const WORK_TYPES = /** @type {const} */ (['research', 'prototype', 'decide', 'task']);
 export const MODES = /** @type {const} */ (['afk', 'hitl']);
 export const SYSTEM_EDGE_KINDS = /** @type {const} */ (['uses', 'reads-writes', 'emits', 'deploys-to']);

@@ -127,6 +127,9 @@ terminal" on the page (after about six seconds, while the user is away from the 
   `vi concerns --moment preflight --node <id>` first; when a node is set to `done`, the
   same with `--moment postflight`. Raise only what it ranks: it knows the profile, the
   code and every earlier "no".
+- **"What next?"** Run `vi next`: it knows what is ready, what waits for an answer and the
+  critical path. Recommend one thing, critical path first, and ask the questions that
+  block. When nothing is ready, propose working out the leaf it names.
 - **Stay small.** You coordinate: hand research and long tasks to subagents and keep
   only their short results. Start new ideas as `fog` nodes (a title only). Keep
   summaries to two sentences and a node body to about a page.
@@ -145,6 +148,7 @@ terminal" on the page (after about six seconds, while the user is away from the 
 | `vi chat [--last n]` | the latest chat messages, to catch up |
 | `vi patch [--check]` | the only way to change `.vision-ide/` (YAML on stdin) |
 | `vi workflow [id]` | list the workflows, or print one with what to do at each step |
+| `vi next` | what to work on: ready leaves, blocking questions, what to work out, the critical path |
 | `vi answer [<question-id> <choice> [note]]` | record the user's answers (a round: a YAML list on stdin) |
 | `vi concerns [--moment m] [--node id]` | the concerns to raise now, ranked (at most 5), with evidence |
 | `vi detect <concern-id>` | is a concern handled? Each detector's state and evidence |

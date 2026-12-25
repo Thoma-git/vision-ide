@@ -89,6 +89,10 @@ export const COMMANDS = Object.freeze([
     run: async (argv) => (await import('./commands/workflow.js')).run(argv),
   },
   {
+    name: 'next', args: '[--json] [--dir path]', summary: 'what to work on: ready leaves, what waits for an answer, the critical path', task: 'T1.1',
+    run: async (argv) => (await import('./commands/next.js')).run(argv),
+  },
+  {
     name: 'answer', args: '[<question-id> <choice> [note]] [--dir path]', summary: 'record answers from the chat (one, or a YAML list on stdin)', task: 'T2.1',
     run: async (argv) => (await import('./commands/answer.js')).run(argv),
   },
