@@ -57,7 +57,7 @@ const answer = (visionDir, args, input = '') => spawnSync(process.execPath, [CLI
  */
 function normalized(visionDir) {
   /** @param {string} s */
-  const norm = (s) => s.replace(/d-20261217-(?!k3f9)[0-9a-z]{4}/g, 'd-NEW').replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z/g, 'TIME');
+  const norm = (s) => s.replace(/d-\d{8}-(?!k3f9)[0-9a-z]{4}/g, 'd-NEW').replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z/g, 'TIME');
   return Object.fromEntries(Object.entries(snapshot(visionDir)).map(([path, text]) => [norm(path), norm(text)]));
 }
 
@@ -84,7 +84,7 @@ function sameAsPage(t, args, input, events) {
 
 test('an answer with an option, given in the chat, comes out as the page would write it (and supersedes)', async (t) => {
   const out = await sameAsPage(t, [Q1, 'B', 'Redis', 'after', 'all'], '', [{ type: 'answer', payload: { question: Q1, option: 'B', note: 'Redis after all' } }]);
-  assert.match(out, new RegExp(`^${Q1}: answered B \\("Redis"\\) → decision d-20261217-[0-9a-z]{4}, superseding ${DEC}\\n$`));
+  assert.match(out, new RegExp(`^${Q1}: answered B \\("Redis"\\) → decision d-\\d{8}-[0-9a-z]{4}, superseding ${DEC}\\n$`));
 });
 
 test('an answer in free text, with the note on stdin', async (t) => {
