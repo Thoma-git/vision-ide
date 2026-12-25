@@ -31,8 +31,9 @@ Claude Code can't check a command that contains `{` followed by a quote, and ask
 every such command, whatever the rules say. So write patches in YAML (the data model
 shows how), and keep `{"` out of `say` text too.
 
-For now the page has the chat, your status and a text outline of both graphs. Question
-cards, concerns and the graph views come later; until then, ask in the chat.
+For now the page has the chat, your status, and the system map and work graph, drawn from
+the files and as a text outline. Question cards and concerns come later; until then, ask
+in the chat.
 
 **Workflows** are recipes for the bigger jobs: steps, and what to do at each. `vi workflow`
 lists them with when each applies; `vi workflow <id>` prints one in full. When one

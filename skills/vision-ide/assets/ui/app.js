@@ -1,14 +1,19 @@
 // @ts-check
 /**
- * The loop-test page (plan T0.9): agent status, chat, a text outline of both graphs, and
- * the offline and "needs you in the terminal" banners. It exists to prove the agent loop
- * end to end; the real UI is Phase 1 (design §10). It is also where the user approves the
- * commands concerns want to run (T2.4; G21): the only place they can be approved.
+ * The page (design §10): agent status, chat, the system map and the work graph
+ * (views/graph.js), a text outline of both, and the offline and "needs you in the
+ * terminal" banners. It is also where the user approves the commands concerns want to run
+ * (T2.4; G21): the only place they can be approved.
+ *
+ * The address says which view is open: `#system`, `#work`, `#outline`, and `#work/<id>` for
+ * a view drilled into a node, so the browser's back button works.
  *
  * Everything from the files or the agent is inserted as text (textContent, or the
  * DOM-building markdown renderer), never as HTML.
  */
+import { el } from './dom.js';
 import { renderMarkdown } from './markdown.js';
+import { GraphView } from './views/graph.js';
 
 /** @typedef {{ seq?: number, ts: string, from: 'user' | 'agent', node?: string, text: string }} ChatEntry */
 /** @typedef {{ status: string, handled: number, listeners: number, banner: { message: string, at: string } | null }} Agent */
@@ -30,19 +35,6 @@ const STATUS_TEXT = /** @type {Record<string, string>} */ ({
 /** @param {string} id @returns {any} */
 const byId = (id) => document.getElementById(id);
 
-/**
- * @param {string} tag
- * @param {Record<string, string>} [attrs]
- * @param {(Node | string)[]} children
- * @returns {HTMLElement}
- */
-function el(tag, attrs = {}, ...children) {
-  const node = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
-  node.append(...children);
-  return node;
-}
-
 /** @type {State | null} */
 let model = null;
 /** @type {Map<string, StateNode>} */
@@ -52,6 +44,8 @@ let selected = null;
 /** chat entries already shown */
 const seen = new Set();
 let stateRequest = 0;
+/** @type {GraphView} */
+let graphView;
 
 // ---- the server connection ---------------------------------------------------------
 
@@ -90,11 +84,12 @@ async function loadState() {
   if (mine !== stateRequest) return; // a newer request is on its way
   model = state;
   nodes = new Map(state.nodes.map((/** @type {StateNode} */ n) => [n.id, n]));
-  if (selected && !nodes.has(selected)) selected = null;
+  if (selected && !nodes.has(selected)) select(null);
   byId('project').textContent = state.project;
   document.title = `${state.project} · vision-ide`;
   renderOutline();
   renderApprovals();
+  graphView.setState(state);
   showContext();
 }
 
@@ -153,9 +148,29 @@ function onOutlineClick(ev) {
   const button = /** @type {HTMLElement} */ (ev.target).closest('button.node');
   if (!(button instanceof HTMLElement)) return;
   const id = button.dataset.id ?? null;
-  selected = selected === id ? null : id;
+  select(selected === id ? null : id);
+}
+
+/** The node the next message is about, in every view. @param {string | null} id */
+function select(id) {
+  selected = id;
   for (const b of document.querySelectorAll('button.node')) b.setAttribute('aria-pressed', String(b.getAttribute('data-id') === selected));
+  graphView.select(selected);
   showContext();
+}
+
+// ---- which view is open ---------------------------------------------------------------
+
+function route() {
+  const [view, node] = location.hash.slice(1).split('/');
+  const open = view === 'work' || view === 'outline' ? view : 'system';
+  for (const tab of document.querySelectorAll('.tabs a')) {
+    if (tab.getAttribute('data-view') === open) tab.setAttribute('aria-current', 'page');
+    else tab.removeAttribute('aria-current');
+  }
+  byId('outline').hidden = open !== 'outline';
+  byId('graph').hidden = open === 'outline';
+  if (open !== 'outline') graphView.show(open, node || null);
 }
 
 function showContext() {
@@ -278,12 +293,11 @@ function onKey(ev) {
 document.addEventListener('DOMContentLoaded', () => {
   byId('composer').addEventListener('submit', onSend);
   byId('input').addEventListener('keydown', onKey);
+  graphView = new GraphView({ onSelect: (id) => select(selected === id ? null : id) });
+  window.addEventListener('hashchange', route);
+  route();
   document.querySelector('.outline')?.addEventListener('click', onOutlineClick);
   byId('approvals-list').addEventListener('click', onApprove);
-  byId('context-clear').addEventListener('click', () => {
-    selected = null;
-    for (const b of document.querySelectorAll('button.node')) b.setAttribute('aria-pressed', 'false');
-    showContext();
-  });
+  byId('context-clear').addEventListener('click', () => select(null));
   connect();
 });

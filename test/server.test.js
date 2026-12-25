@@ -146,8 +146,8 @@ test('the page and everything it loads are served, with the CSP', async (t) => {
   assert.equal(page.status, 200);
   assert.match(String(page.headers['content-security-policy']), /script-src 'self'/);
   const refs = [...page.text.matchAll(/(?:src|href)="(\/[^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(refs.sort(), ['/ui/app.js', '/ui/style.css']);
-  for (const [path, type] of [['/ui/app.js', /^text\/javascript/], ['/ui/markdown.js', /^text\/javascript/], ['/ui/style.css', /^text\/css/]]) {
+  assert.deepEqual(refs.sort(), ['/ui/app.js', '/ui/style.css', '/vendor/elkjs/elk-api.js']);
+  for (const [path, type] of [['/ui/app.js', /^text\/javascript/], ['/ui/markdown.js', /^text\/javascript/], ['/ui/views/graph.js', /^text\/javascript/], ['/shared/lift.js', /^text\/javascript/], ['/vendor/elkjs/elk-api.js', /^text\/javascript/], ['/vendor/elkjs/elk-worker.min.js', /^text\/javascript/], ['/ui/style.css', /^text\/css/]]) {
     const r = await http(info, { path: String(path), headers: bearer(info) });
     assert.equal(r.status, 200, String(path));
     assert.match(String(r.headers['content-type']), /** @type {RegExp} */ (type));

@@ -6,12 +6,17 @@
   <title>vision-ide</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/ui/style.css">
+  <script src="/vendor/elkjs/elk-api.js" defer></script>
   <script type="module" src="/ui/app.js"></script>
 </head>
 <body>
   <header class="top">
     <h1 id="project">vision-ide</h1>
-    <span class="tag" title="A bare page that proves the agent loop (plan T0.9). The real UI comes in Phase 1.">loop test</span>
+    <nav class="tabs" aria-label="Views">
+      <a href="#system" data-view="system">System map</a>
+      <a href="#work" data-view="work">Work graph</a>
+      <a href="#outline" data-view="outline">Outline</a>
+    </nav>
     <span id="agent-status" class="pill" data-status="offline" role="status">Agent offline</span>
   </header>
 
@@ -41,7 +46,16 @@
   </section>
 
   <main>
-    <section class="outline" aria-labelledby="outline-title">
+    <section id="graph" class="graph" aria-labelledby="graph-title" hidden>
+      <h2 id="graph-title" class="visually-hidden">Graph</h2>
+      <nav aria-label="Where you are"><ol id="crumbs" class="crumbs"></ol></nav>
+      <p id="graph-around" class="around" hidden></p>
+      <div id="graph-canvas" class="canvas"></div>
+      <p id="graph-message" class="muted message" role="status" hidden></p>
+      <div id="graph-edges" class="edges" role="status" hidden></div>
+    </section>
+
+    <section id="outline" class="outline" aria-labelledby="outline-title">
       <h2 id="outline-title" class="visually-hidden">Outline</h2>
       <h3>System</h3>
       <div id="outline-system"><p class="muted">Loading…</p></div>

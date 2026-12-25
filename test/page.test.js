@@ -3,6 +3,7 @@
 // appears in `pending`, a `say` reply appears on the page, and stopping the listener shows
 // the offline banner. Also: the outline, the terminal banner, history after a reload, the
 // lost-connection banner, and no script errors or CSP violations on the way.
+// T1.2: the graphs: drawn, opened in place, drilled into, with stubs and the way back.
 // T2.4: the page shows a command waiting for approval, and approving it works (G21).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,6 +11,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { findChrome, launchChrome } from './browser.js';
+import { nodeMd } from './helpers.js';
 import { baseModel, commandConcern, SMOKE, toFiles } from './model.js';
 import { agent, CLI, cli, post, serve, startListen, waitFor } from './server-helpers.js';
 
@@ -20,7 +22,7 @@ const skip = chrome ? false : 'no Chrome or Chromium found (set VISION_IDE_CHROM
 const shown = (id) => `!document.getElementById(${JSON.stringify(id)}).hidden`;
 const STATUS = "document.getElementById('agent-status').dataset.status";
 
-test('the loop-test page: chat to pending, say to the page, offline and terminal banners', { skip }, async (t) => {
+test('the page: chat to pending, say to the page, offline and terminal banners', { skip }, async (t) => {
   const { root, info } = serve(t);
   const listen = startListen(t, root);
   await waitFor(async () => (await agent(info)).listeners === 1, 3000, 'the listener');
@@ -83,6 +85,79 @@ test('the loop-test page: chat to pending, say to the page, offline and terminal
 
   // Once the server is gone, the stream's retries are refused: expected, and the only problems allowed.
   assert.deepEqual(page.problems.filter((p) => !/ERR_CONNECTION_REFUSED/.test(p)), []);
+});
+
+test('the graphs: open in place, drill in, follow a stub, and the way back, by mouse and keyboard', { skip }, async (t) => {
+  /** @param {string} id @param {string} title @param {string[]} [deps] */
+  const work = (id, title, deps = []) => nodeMd({ id, title, graph: 'work', status: 'sketched', summary: 'A step.', type: 'task', mode: 'afk', edges: deps.map((to) => ({ to, kind: 'depends-on' })) });
+  const { info } = serve(t, {
+    ...toFiles(baseModel()),
+    'work/ship/node.md': work('ship', 'Ship <b>it</b>', ['auth', 'auth-login']),
+  });
+  const page = await launchChrome(t, /** @type {string} */ (chrome));
+  await page.open(info.url);
+
+  /** The nodes drawn. */
+  const NODES = "[...document.querySelectorAll('.g-node')].map((g) => g.dataset.id).join(' ')";
+  /** @param {string} id @param {string} [part] */
+  const at = (id, part = '.g-main') => `document.querySelector('.g-node[data-id="${id}"] > ${part}')`;
+  /** @param {string} target */
+  const click = (target) => page.evaluate(`${target}.dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
+  const CRUMBS = "[...document.querySelectorAll('#crumbs li')].map((li) => li.textContent).join(' / ')";
+
+  // The system map comes first; opening a node keeps its element, so it can glide.
+  await page.until(`${NODES} === 'app'`);
+  await page.evaluate(`window.kept = ${at('app')}.parentNode`);
+  await click(at('app', '.g-toggle'));
+  await page.until(`${NODES} === 'app backend frontend'`);
+  assert.equal(await page.evaluate(`window.kept === ${at('app')}.parentNode && ${at('app', '.g-toggle')}.getAttribute('aria-expanded') === 'true'`), true);
+  await page.until(`(() => { const a = ${at('app')}.getBoundingClientRect(), b = ${at('backend')}.getBoundingClientRect(); return b.left > a.left && b.right < a.right && b.top > a.top && b.bottom < a.bottom; })()`);
+
+  // The work graph: statuses are computed, lines flow from what comes first, titles are text.
+  await page.evaluate("document.querySelector('.tabs a[data-view=work]').click()");
+  await page.until(`${NODES} === 'anim-research auth design ship'`);
+  assert.equal(await page.evaluate(`${at('auth')}.querySelector('.meta').textContent`), 'blocked · 2 parts');
+  assert.equal(await page.evaluate(`${at('ship')}.querySelector('.name').textContent`), 'Ship <b>it</b>');
+  assert.equal(await page.evaluate("document.querySelectorAll('.g-edge[data-source=design][data-target=auth]').length"), 1);
+
+  // A line says what it stands for, and what it covers.
+  await click("document.querySelector('.g-edge[data-source=auth][data-target=ship]')");
+  assert.equal(await page.evaluate("[...document.querySelectorAll('#graph-edges li')].map((li) => li.textContent).join('; ')"),
+    'Ship <b>it</b> depends on Auth; Ship <b>it</b> depends on Login endpoints');
+
+  // Selecting a node attaches it to the next message, in every view.
+  await page.evaluate(`${at('auth')}.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
+  assert.equal(await page.evaluate("document.getElementById('context-node').textContent"), 'Auth (auth)');
+  assert.equal(await page.evaluate("document.querySelector('button.node[data-id=auth]').getAttribute('aria-pressed')"), 'true');
+
+  // Drilling in: the breadcrumb takes the focus, the root's own edges are named above.
+  await click(at('auth', '.g-drill'));
+  await page.until(`${NODES} === 'auth-login threat-model'`);
+  assert.equal(await page.evaluate(CRUMBS), 'Work graph / Auth');
+  await page.until("document.activeElement?.textContent === 'Auth'");
+  assert.equal(await page.evaluate("document.getElementById('graph-around').textContent"), 'All of Auth: depends on Design; Ship <b>it</b> depends on it');
+
+  // A stub leads to the node outside, on its own level.
+  await click("document.querySelector('.g-border[data-other=ship]')");
+  await page.until(`${NODES} === 'anim-research auth design ship' && document.activeElement === ${at('ship')}`);
+  await page.evaluate('history.back()');
+  await page.until(`${NODES} === 'auth-login threat-model'`);
+
+  // A change to the files is drawn at once; an address without a node shows the whole graph.
+  await post(info, { type: 'node-rename', node: 'threat-model', payload: { title: 'Threats' } });
+  await page.until(`${at('threat-model')}.querySelector('.name').textContent === 'Threats'`);
+  await page.evaluate("location.hash = 'work/gone'");
+  await page.until(`${NODES} === 'anim-research auth design ship'`);
+  assert.equal(await page.evaluate(CRUMBS), 'Work graph');
+  assert.deepEqual(page.problems, []);
+});
+
+test('an empty project: the graphs say so', { skip }, async (t) => {
+  const { info } = serve(t, { 'README.md': '# x\n' });
+  const page = await launchChrome(t, /** @type {string} */ (chrome));
+  await page.open(info.url);
+  await page.until("document.getElementById('graph-message').textContent.startsWith('Nothing here yet')");
+  assert.deepEqual(page.problems, []);
 });
 
 test('the page shows the error when a send is refused, and keeps the text', { skip }, async (t) => {

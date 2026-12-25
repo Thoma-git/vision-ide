@@ -1025,7 +1025,7 @@ says `none`), so a prompt can rely on them:
   with `expected.txt`: about 4,000 characters (1K tokens) for a leaf with 5 neighbours
   and 5 decisions.
 
-## 10. UI (Phase 1; a bare loop-test page in Phase 0)
+## 10. UI (Phase 1, on top of Phase 0's bare loop-test page)
 
 **Phase 0 loop-test page** (`assets/ui/`: `index.html`, `app.js`, `markdown.js`,
 `style.css`; plan T0.9). It proves the loop and nothing more:
@@ -1038,8 +1038,8 @@ says `none`), so a prompt can rely on them:
 
 Agent replies go through `markdown.js`, which parses to a plain tree and builds DOM nodes
 with `textContent`: HTML in a reply stays text, and only http(s) and mailto links are
-made. No inline script, handler or style, so the CSP (§11) holds. The Phase 1 UI below
-replaces the page.
+made. No inline script or handler, so the CSP (§11) holds. Phase 1 grows this page view by
+view.
 
 **Phase 1:**
 
@@ -1055,6 +1055,17 @@ replaces the page.
   → SVG. Layout is stable through model order (`considerModelOrder: NODES_AND_EDGES`,
   children given in their stored order), and moves between layouts are animated. The
   worker starts when the page loads. A view never opens everything (S2.1, §14 V6).
+- **Where it lives** (T1.2): `ui/views/graph.js` (what is open, breadcrumb, navigation),
+  `ui/graph/elk-graph.js` (view → ELK graph → positions; no DOM, tested in Node),
+  `ui/graph/draw.js` (SVG). A node keeps its SVG element between layouts and its position is
+  a CSS transform, so moves animate; lines are drawn anew and fade in. Nested boxes need the
+  spacing options repeated, and in a `DOWN` layout ELK swaps their minimum width and height.
+- **The address** says what is open: `#system`, `#work/<node>`, `#outline`. The browser's
+  back button leaves a drilled-in view.
+- **Lines**: dashed when lifted, dotted when only `informs`, `×n` when several edges merged.
+  Clicking one lists the stored edges it stands for and those it covers. Stubs are pills
+  pinned to the view's first or last layer; the drilled-in node's own edges, which hold for
+  the whole view, are named above it.
 - **Interactions** (v1): drill in (breadcrumb, edge stubs at the border), expand in
   place, select (highlights linked nodes in the other graph), one lens at a time,
   ready frontier and critical path toggles, a status bar per parent.
