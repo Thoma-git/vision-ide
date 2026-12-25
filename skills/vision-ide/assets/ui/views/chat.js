@@ -3,6 +3,7 @@
  * The chat (VISION §6.1; design §10): beside every view, or alone at full width (`#chat`).
  * The user's messages say when they are still waiting for the agent.
  */
+import { START } from '../../shared/profile.js';
 import { el } from '../dom.js';
 import { renderMarkdown } from '../markdown.js';
 
@@ -14,13 +15,14 @@ const byId = (id) => document.getElementById(id);
 
 export class ChatView {
   /**
-   * @param {{ onNode: (id: string) => void, title: (id: string) => string | null, about: () => string | null, send: (events: Event[]) => Promise<{ seqs: number[] }> }} options
-   *   `title`: a node's title, null when there is no such node; `about`: the node the next message is about; `send` throws an Error with a message for the user
+   * @param {{ onNode: (id: string) => void, title: (id: string) => string | null, about: () => string | null, onStart: () => void, send: (events: Event[]) => Promise<{ seqs: number[] }> }} options
+   *   `title`: a node's title, null when there is no such node; `about`: the node the next message is about; `onStart`: the start form's message is in the chat; `send` throws an Error with a message for the user
    */
-  constructor({ onNode, title, about, send }) {
+  constructor({ onNode, title, about, onStart, send }) {
     this.onNode = onNode;
     this.title = title;
     this.about = about;
+    this.onStart = onStart;
     this.post = send;
     this.list = byId('messages');
     this.input = byId('input');
@@ -72,6 +74,7 @@ export class ChatView {
     meta.append(el('time', { datetime: entry.ts }, known ? time.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''));
     const body = entry.from === 'agent' ? el('div', { class: 'md' }, renderMarkdown(String(entry.text))) : el('p', { class: 'plain' }, String(entry.text));
     this.list.append(el('li', { class: `msg msg-${entry.from}`, ...(entry.from === 'user' && entry.seq !== undefined ? { 'data-seq': String(entry.seq) } : {}) }, meta, body));
+    if (entry.from === 'user' && String(entry.text).startsWith(START)) this.onStart();
     this.nameNodes();
     this.markWaiting();
     if (atBottom) this.list.scrollTop = this.list.scrollHeight;

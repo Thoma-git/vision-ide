@@ -11,7 +11,8 @@ import { makeModel } from '../shared/graph.js';
 /** The nodes that carry a concern. @typedef {{ id: string, title: string, group: string, nodes: { node: string, tagged: boolean, decisions: string[] }[] }} Lens */
 /** What the Inbox shows with a suggestion. @typedef {{ severity: string, oneWay: boolean, skip_risk: string, sources: string[], ifDeclined: string, back: { decision: string, status: string, reason: string, why: string[] } | null }} SuggestionFacts */
 /** When a decision comes back, and why it is due now. @typedef {{ revisit: string, due: string[] }} DecisionFacts */
-/** @typedef {{ nodes: StateNode[], records: StateRecord[], lenses: Lens[], suggestions: Record<string, SuggestionFacts>, decisions: Record<string, DecisionFacts> }} State */
+/** @typedef {{ data: Record<string, any>, body: string }} Profile */
+/** @typedef {{ nodes: StateNode[], records: StateRecord[], lenses: Lens[], suggestions: Record<string, SuggestionFacts>, decisions: Record<string, DecisionFacts>, profile: Profile | null }} State */
 /**
  * @typedef {object} Digest
  * @property {import('../shared/graph.js').Model} model
@@ -20,6 +21,7 @@ import { makeModel } from '../shared/graph.js';
  * @property {Lens[]} lenses
  * @property {Record<string, SuggestionFacts>} suggestions  by concern id
  * @property {Record<string, DecisionFacts>} decisions  by decision id
+ * @property {Profile | null} profile  null until the init conversation wrote it
  * @property {Set<string>} ready        work leaves that can start now
  * @property {string[]} criticalPath
  * @property {Map<string, number>} questions  open questions by node
@@ -34,7 +36,7 @@ export function digest(state) {
     if (r.kind === 'question' && r.data.status === 'open' && typeof r.data.node === 'string') questions.set(r.data.node, (questions.get(r.data.node) ?? 0) + 1);
   }
   return {
-    model, questions, lenses: state.lenses, suggestions: state.suggestions, decisions: state.decisions,
+    model, questions, lenses: state.lenses, suggestions: state.suggestions, decisions: state.decisions, profile: state.profile ?? null,
     nodes: new Map(state.nodes.map((n) => [n.id, n])),
     records: new Map(state.records.map((r) => [r.id, r])),
     ready: new Set(readyFrontier(model)),

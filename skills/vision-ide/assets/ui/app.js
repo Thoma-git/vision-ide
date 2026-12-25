@@ -20,6 +20,7 @@ import { GraphView } from './views/graph.js';
 import { InboxView } from './views/inbox.js';
 import { OutlineView } from './views/outline.js';
 import { PanelView } from './views/panel.js';
+import { ProjectView } from './views/project.js';
 import { StaleView } from './views/stale.js';
 
 /** @typedef {{ status: string, handled: number, listeners: number, banner: { message: string, at: string } | null }} Agent */
@@ -36,7 +37,7 @@ const STATUS_TEXT = /** @type {Record<string, string>} */ ({
   'needs-you': 'Needs you in the terminal',
 });
 
-const VIEWS = ['system', 'work', 'outline', 'inbox', 'decisions', 'chat'];
+const VIEWS = ['project', 'system', 'work', 'outline', 'inbox', 'decisions', 'chat'];
 
 /** @param {string} id @returns {any} */
 const byId = (id) => document.getElementById(id);
@@ -62,6 +63,10 @@ let inboxView;
 let decisionsView;
 /** @type {ChatView} */
 let chatView;
+/** @type {ProjectView} */
+let projectView;
+/** the view for an address that names none: a project without a profile starts at the form */
+let landing = 'system';
 /** @type {StaleView} */
 let staleView;
 /** @type {ReturnType<typeof setTimeout> | undefined} */
@@ -129,6 +134,7 @@ async function loadState() {
   const mine = ++stateRequest;
   const state = await getJson('/api/state');
   if (mine !== stateRequest) return; // a newer request is on its way
+  if (!model && !state.profile) landing = 'project'; // once: a view never changes under the user
   model = state;
   current = digest(state);
   if (selected && !current.nodes.has(selected)) selected = null;
@@ -141,10 +147,12 @@ async function loadState() {
   outlineView.setDigest(current);
   inboxView.setDigest(current);
   decisionsView.setDigest(current);
+  projectView.setDigest(current);
   chatView.nameNodes();
   const open = inboxView.cards.size;
   document.querySelector('.tabs a[data-view=inbox]')?.replaceChildren('Inbox', ...(open ? [el('span', { class: 'badge' }, String(open))] : []));
   showSelection();
+  if (!location.hash) route();
 }
 
 async function loadChat() {
@@ -262,7 +270,7 @@ function renderLenses() {
 /** @returns {string} */
 function openView() {
   const view = location.hash.slice(1).split('/')[0];
-  return VIEWS.includes(view) ? view : 'system';
+  return VIEWS.includes(view) ? view : landing;
 }
 
 function route() {
@@ -273,6 +281,7 @@ function route() {
     else tab.removeAttribute('aria-current');
   }
   for (const view of ['outline', 'inbox', 'decisions']) byId(view).hidden = open !== view;
+  byId('about').hidden = open !== 'project'; // `project` is the id of its name
   byId('main').classList.toggle('chat-only', open === 'chat'); // it is beside every other view
   const graph = open === 'system' || open === 'work';
   byId('graph').hidden = !graph;
@@ -311,8 +320,13 @@ async function onApprove(ev) {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+  projectView = new ProjectView(byId('about'), {
+    start: async (text) => void await postEvents([{ type: 'chat', payload: { text } }]),
+    onChange: () => chatView.draft('About the project profile: '),
+  });
   chatView = new ChatView({
-    onNode: select, title: (id) => (current?.nodes.has(id) ? titleOf(current, id) : null), about: () => selected, send: postEvents,
+    onNode: select, title: (id) => (current?.nodes.has(id) ? titleOf(current, id) : null), about: () => selected,
+    onStart: () => projectView.setStarted(), send: postEvents,
   });
   graphView = new GraphView({ onSelect: toggleSelect });
   outlineView = new OutlineView(byId('outline'), { onSelect: toggleSelect });

@@ -1061,7 +1061,7 @@ view.
   `ui/graph/draw.js` (SVG). A node keeps its SVG element between layouts and its position is
   a CSS transform, so moves animate; lines are drawn anew and fade in. Nested boxes need the
   spacing options repeated, and in a `DOWN` layout ELK swaps their minimum width and height.
-- **The address** says what is open: `#system`, `#work/<node>`, `#outline`. The browser's
+- **The address** says what is open: `#project`, `#system`, `#work/<node>`, `#outline`, … The browser's
   back button leaves a drilled-in view.
 - **Lines**: dashed when lifted, dotted when only `informs`, `×n` when several edges merged.
   Clicking one lists the stored edges it stands for and those it covers. Stubs are pills
@@ -1093,6 +1093,12 @@ view.
   or never (G28). Verdicts don't wake the agent (G24): the page says so, and offers to tell
   it when something was accepted. Free text on a suggestion is no verdict: it goes to the
   chat, and the question stays open.
+- **Project** (T1.7; `ui/views/project.js`, choices in `shared/profile.js`): the vision, the
+  profile and where the plan stands. A project without a profile opens here, on the start
+  form: what to build, and ambition, lifespan, audience and data (each may stay "not
+  sure"). It goes out as one ordinary chat message that begins "What I want to build:", so
+  the agent needs no round of its own for it. Changing the profile later goes through the
+  chat, because a change can bring concerns back.
 - **Decisions** (T1.6; `ui/views/decisions.js`): the log, newest first, with a search over
   titles, reasons, alternatives, nodes and concerns, and a filter (in force, accepted,
   declined, to look at again, replaced). Read-only: "Discuss or change it" starts a chat

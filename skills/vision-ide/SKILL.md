@@ -31,7 +31,7 @@ Claude Code can't check a command that contains `{` followed by a quote, and ask
 every such command, whatever the rules say. So write patches in YAML (the data model
 shows how), and keep `{"` out of `say` text too.
 
-The page draws everything from the files: the system map, the work graph, a text outline,
+The page draws everything from the files: the profile and vision, the system map, the work graph, a text outline,
 an Inbox (every stored question is a card there, answered with a click), the log of
 decisions, and the chat with your status. A banner lists what `vi lint` finds.
 
@@ -68,8 +68,8 @@ applies, run it and follow it rather than improvising: the project may have adap
    doesn't show the earlier chat (a new session, /clear, compaction), `vi chat` prints
    the latest messages; don't read `runtime/` files yourself.
 5. If `init` just ran, or `status` says there is no profile yet, run `vi workflow init`
-   and follow it: it greets the user on the page and sets up the profile, the vision and
-   the first graphs.
+   and follow it: it sets up the profile, the vision and the first graphs. The page
+   shows a new project a start form for this.
 
 Then tell the user here that you are listening on the page, and end your turn.
 

@@ -80,7 +80,7 @@ main.chat-only { grid-template-columns: minmax(0, 1fr); }
 @media (max-width: 800px) {
   body { height: auto; }
   main { grid-template-columns: minmax(0, 1fr); }
-  .side, .graph, .inbox, .decisions { height: 85vh; }
+  .side, .graph, .inbox, .decisions, .project { height: 85vh; }
 }
 
 .outline { padding: 8px 20px 20px; border-right: 1px solid var(--line); overflow: auto; }
@@ -161,6 +161,23 @@ span.twist { cursor: default; }
 .inbox-bar button[type="submit"] { border: 0; border-radius: 8px; padding: 6px 18px; background: var(--accent); color: var(--panel); font-weight: 600; cursor: pointer; }
 .inbox-bar button[disabled] { opacity: .5; cursor: default; }
 button.plain { border: 1px solid var(--line); border-radius: 8px; padding: 5px 12px; background: none; color: var(--accent); cursor: pointer; }
+.project { overflow: auto; min-width: 0; padding: 8px 20px 20px; border-right: 1px solid var(--line); }
+.project > * { max-width: 44rem; }
+.project h3 { margin: 18px 0 6px; font-size: 17px; }
+.project a { color: var(--accent); }
+.start textarea { width: 100%; resize: vertical; font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.pick { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0 0; padding: 0; border: 0; min-width: 0; }
+.pick legend { padding: 0; margin-bottom: 6px; font-weight: 600; }
+.pick label { cursor: pointer; }
+.pick input { position: absolute; opacity: 0; }
+.pick span { display: block; padding: 4px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); font-size: 14px; }
+.pick span:hover { border-color: var(--muted); }
+.pick input:checked + span { border-color: var(--accent); background: var(--mine); color: var(--accent); }
+.pick input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 1px; }
+.pick label { position: relative; }
+.project dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 0; }
+.project dt { color: var(--muted); }
+.project dd { margin: 0; }
 .decisions { overflow: auto; min-width: 0; padding: 0 20px 20px; border-right: 1px solid var(--line); }
 .log-top { position: sticky; top: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 0; background: var(--bg); font-size: 14px; }
 .log-top input, .log-top select { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px; }

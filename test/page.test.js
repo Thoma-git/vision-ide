@@ -448,11 +448,47 @@ test('the decisions log, the chat on its own, and the banner for what is out of 
   assert.deepEqual(page.problems, []);
 });
 
-test('an empty project: the graphs say so', { skip }, async (t) => {
-  const { info } = serve(t, { 'README.md': '# x\n' });
+test('from an empty repo to a profile and first graphs, all on the page (Phase 1 acceptance)', { skip }, async (t) => {
+  const { root, info } = serve(t, { 'README.md': '# x\n' });
   const page = await launchChrome(t, /** @type {string} */ (chrome));
   await page.open(info.url);
+  const START = "document.querySelector('.start button[type=submit]')";
+
+  // A new project opens on the form; it needs a few words, and nothing else.
+  await page.until("!document.querySelector('.start').hidden && document.querySelector('.tabs a[aria-current]').dataset.view === 'project'");
+  await page.evaluate(`${START}.click()`);
+  assert.equal(await page.evaluate("document.querySelector('.start .error').textContent"), 'Say in a few words what you want to build.');
+  await page.evaluate("document.getElementById('start-what').value = 'A tip calculator for my blog.'");
+  await page.evaluate("document.querySelector('.start input[value=throwaway]').click(); document.querySelector('.start input[value=days]').click()");
+  await page.evaluate(`${START}.click()`);
+  await page.until("document.querySelector('#about [role=status]').checkVisibility()");
+  const [event] = JSON.parse(cli('pending', '--json', '--dir', root).stdout).events;
+  assert.equal(event.payload.text, 'What I want to build: A tip calculator for my blog.\n\n- ambition: throwaway\n- lifespan: days\n\nNot sure about: audience, data_sensitivity. Please recommend.');
+
+  // It still knows after a reload.
+  await page.open(info.url);
+  await page.until("document.querySelector('#about [role=status]').checkVisibility()");
+  assert.equal(await page.evaluate("document.querySelector('.start').checkVisibility()"), false);
+
+  // The agent's part, by its CLI: the profile, then the graphs. The page follows, on the same view.
+  /** @param {string} yaml */
+  const patch = (yaml) => {
+    const r = spawnSync(process.execPath, [CLI, 'patch', '--dir', root], { input: yaml, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+  };
+  patch('ops:\n  - op: create\n    kind: profile\n    set:\n      ambition: throwaway\n      lifespan: days\n      audience: public\n      data_sensitivity: none\n      platforms: [web]\n    body: A tip calculator <b>for fun</b>.\n');
+  await page.until("document.querySelector('.project dl')?.checkVisibility()");
+  assert.equal(await page.evaluate("[...document.querySelectorAll('.project dl > *')].map((x) => x.textContent).join('|')"), 'Ambition|A throwaway|Lifespan|Days|Audience|Anyone|Data|Nothing sensitive|Platforms|web');
+  assert.match(await page.evaluate("document.querySelector('.project .md').textContent"), /<b>for fun<\/b>/);
+  await page.evaluate("location.hash = 'system'");
   await page.until("document.getElementById('graph-message').textContent.startsWith('Nothing here yet')");
+  patch('ops:\n  - {op: create, kind: node, graph: system, id: widget, set: {title: Widget, status: sketched, summary: The calculator.}}\n'
+    + '  - {op: create, kind: node, graph: work, id: setup, set: {title: Setup, status: fog}}\n  - {op: create, kind: node, graph: work, id: publish, set: {title: Publish, status: fog}}\n');
+  await page.until("document.querySelector('.g-node[data-id=widget]') !== null");
+  await page.evaluate("location.hash = 'project'");
+  await page.until("document.querySelector('.project-about').innerText.includes('System map: 1 part')");
+  assert.match(await page.evaluate("document.querySelector('.project-about').innerText"), /Work graph: 2 pieces of work, 0 done, 0 can start now/);
+  assert.equal(cli('validate', '--dir', root).status, 0);
   assert.deepEqual(page.problems, []);
 });
 

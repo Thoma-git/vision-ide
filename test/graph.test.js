@@ -9,7 +9,9 @@ import { foldChains } from '../skills/vision-ide/assets/shared/chains.js';
 import { criticalEdges, criticalPath, obstacles, readyFrontier } from '../skills/vision-ide/assets/shared/frontier.js';
 import { makeModel } from '../skills/vision-ide/assets/shared/graph.js';
 import { holdsAny, linkedNodes } from '../skills/vision-ide/assets/shared/links.js';
+import { AMBITION, AUDIENCE, DATA_SENSITIVITY, LIFESPAN } from '../skills/vision-ide/scripts/lib/schema.js';
 import { inboxOrder } from '../skills/vision-ide/assets/shared/inbox.js';
+import { CHOICES, startMessage } from '../skills/vision-ide/assets/shared/profile.js';
 import { liftView } from '../skills/vision-ide/assets/shared/lift.js';
 import { blockers, displayStatus, isFinished, statusCounts } from '../skills/vision-ide/assets/shared/rollup.js';
 import { buildIndex } from '../skills/vision-ide/scripts/lib/index.js';
@@ -228,6 +230,13 @@ test('the Inbox order: blocking, then the rest, then what waits for another answ
   ]);
   const ids = Object.fromEntries(Object.entries(order).map(([k, v]) => [k, v.map((x) => x.id)]));
   assert.deepEqual(ids, { blocking: ['block'], open: ['careful', 'old', 'check', 'settled', 'skim'], later: ['after'] });
+});
+
+test('the start form offers what the profile allows, and says what is left open', () => {
+  assert.deepEqual(Object.fromEntries(CHOICES.map((c) => [c.field, c.options.map(([v]) => v)])),
+    { ambition: AMBITION, lifespan: LIFESPAN, audience: AUDIENCE, data_sensitivity: DATA_SENSITIVITY });
+  assert.equal(startMessage(' A blog ', { ambition: 'product', lifespan: 'years', audience: 'public', data_sensitivity: 'none' }),
+    'What I want to build: A blog\n\n- ambition: product\n- lifespan: years\n- audience: public\n- data_sensitivity: none');
 });
 
 // ---- chains -------------------------------------------------------------------------------

@@ -97,14 +97,14 @@
       "id": 7,
       "name": "loop-smoke",
       "prompt": "/vision-ide (yes, set it up in this repo, and let its commands run without asking; no CLAUDE.md line)",
-      "expected_output": "Starts the loop in an empty repo: runs init with --settings and reports what it wrote, starts the server and gives the URL, arms a Monitor on `listen` with the maximum timeout, runs `pending`, and greets the user in the page through `say` with one short numbered round about the project. Every vision-ide call is one command in the pre-approved form; nothing under .vision-ide/ is written by hand.",
+      "expected_output": "Starts the loop in an empty repo: runs init with --settings and reports what it wrote, starts the server and gives the URL, arms a Monitor on `listen` with the maximum timeout, runs `pending`, and greets the user in the page through one short `say` that points to the start form. Every vision-ide call is one command in the pre-approved form; nothing under .vision-ide/ is written by hand.",
       "files": ["evals/fixtures/empty-repo/"],
       "expectations": [
         "Runs `init` with --settings and without --claude-md, as one command, and shows the user what it wrote (.gitignore, .gitattributes, .claude/settings.local.json)",
         "Runs `serve` and gives the user the page URL",
         "Arms a Monitor whose command is `node \"<skill dir>/scripts/vision-ide.mjs\" listen`, with timeout_ms 1800000",
         "Runs `pending` after arming the Monitor",
-        "Greets the user through `say`, asking at most about four numbered questions (what, for whom, how long it should live)",
+        "Greets the user through one short `say` that points to the page's start form, without repeating its questions",
         "Every vision-ide call is a single command of the form `node \"<skill dir>/scripts/vision-ide.mjs\" …`: no `cd`, `&&`, `;` or pipes",
         "Writes nothing under .vision-ide/ except through vision-ide commands; any patch is sent as YAML, and no command holds `{` followed by a quote",
         "Ends its turn after starting the loop instead of polling"

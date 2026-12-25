@@ -3,7 +3,9 @@
 A visual IDE for agentic development, built as an agent skill. Nested system map and
 roadmap, automatic grilling, and proactive engineering concerns.
 
-> **Status: pre-alpha.** Nothing works yet. The vision is in [VISION.md](VISION.md), the
+> **Status: pre-alpha.** The page, the planning loop with your agent and the concern
+> suggestions work and are tested; carrying out the planned work and adopting an existing
+> codebase come later. The vision is in [VISION.md](VISION.md), the
 > design in [docs/design.md](docs/design.md), and the build plan in
 > [docs/plan.md](docs/plan.md).
 
@@ -19,8 +21,10 @@ feature lands.
 - **Runs** a small local server bound to `127.0.0.1` on a random port, protected by a
   fresh token each time it starts. The server makes **no outbound network calls**.
   Research goes through your agent's own web tools.
-- **Hooks:** none are installed globally. The skill's only hook lives in its own
-  frontmatter and only shows a banner in the page when the agent is waiting for you.
+- **Hooks and permissions:** nothing is installed globally. Only if you agree, setup adds
+  to this repo's `.claude/settings.local.json` (your own settings, kept out of git): two
+  rules that let vision-ide's commands and skill run without asking, and one hook that
+  shows a banner in the page when Claude Code is waiting for you.
   You still approve every permission prompt in your terminal.
 - **Installs** nothing outside your repo and the skill's own folder. There are no
   runtime dependencies. Two vendored libraries ship inside the skill with their

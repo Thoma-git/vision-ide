@@ -12,14 +12,31 @@ from what you find, and ask only about the rest.
 ## understand
 
 Only when you don't yet know what is being built (the user's first message often says).
-Greet the user on the page and ask, in one `vi say`, at most four numbered questions:
-what they are building, for whom, why, and how long it should live. These questions get
-no records: the answers feed the profile.
+
+**On the page**, a project without a profile opens on a start form that asks what to
+build, and for ambition, lifespan, audience and data. Don't ask the same in the chat:
+greet the user in one line that points to the form, and end your turn.
+
+```
+vi say <<'EOF'
+Hi! Tell me what you want to build in the form on this page; a sentence is enough. Or just write to me here.
+EOF
+```
+
+Its message in `pending` begins `What I want to build:`. The values listed there are the
+user's own choices: take them as they are. Recommend the ones it says they're not sure
+about.
+
+**In the terminal**, ask at most four numbered questions in one message: what they are
+building, for whom, why, and how long it should live. These questions get no records: the
+answers feed the profile.
 
 ## profile
 
 Draft the whole profile from what you know, and post it as one round: one line per
-dimension, with your value and the clue it comes from. "Yes" accepts all of it.
+dimension, with your value and the clue it comes from. "Yes" accepts all of it. When the
+start form gave all four choices and the vision is clear, skip the round: write the
+profile, and say what you wrote in the message that shows the first graphs.
 
 | Dimension | Values |
 |---|---|
@@ -76,6 +93,6 @@ Sketch both graphs at the size the profile calls for, with one patch:
 - Specify only what the user has already decided; nothing is `ready` yet.
 
 Then show it in one short `vi say`: both graphs as an outline, and the next step you
-suggest (usually breaking down the first work node). Mention that the user can rename,
-move or drop nodes on the page, or just tell you. The concern check comes next: its round
+suggest (usually breaking down the first work node). Mention that the user can click a node
+and tell you what to change. The concern check comes next: its round
 can go in the same message.
