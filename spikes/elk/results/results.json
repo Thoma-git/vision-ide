@@ -1,0 +1,401 @@
+{
+  "chrome": "Chrome/156.0.8078.79",
+  "when": "2026-12-17T21:38:53.696Z",
+  "cold": [
+    {
+      "firstAllMs": 445.7,
+      "reloadAllMs": 450.8,
+      "reloadTopMs": 142.1,
+      "bootMs": 113.5
+    },
+    {
+      "firstAllMs": 459.8,
+      "reloadAllMs": 446.4,
+      "reloadTopMs": 144.9,
+      "bootMs": 116.6
+    },
+    {
+      "firstAllMs": 439.8,
+      "reloadAllMs": 449,
+      "reloadTopMs": 143.6,
+      "bootMs": 123
+    }
+  ],
+  "warm": {
+    "top": {
+      "nodes": 6,
+      "edges": 11,
+      "chains": 0,
+      "buildMs": 1,
+      "medianMs": 5.7,
+      "maxMs": 6.8
+    },
+    "area": {
+      "nodes": 4,
+      "edges": 1,
+      "chains": 0,
+      "buildMs": 1,
+      "medianMs": 1.4,
+      "maxMs": 1.7
+    },
+    "feature": {
+      "nodes": 3,
+      "edges": 1,
+      "chains": 0,
+      "buildMs": 0.9,
+      "medianMs": 1,
+      "maxMs": 2.2
+    },
+    "expand1": {
+      "nodes": 10,
+      "edges": 14,
+      "chains": 0,
+      "buildMs": 1.1,
+      "medianMs": 4.8,
+      "maxMs": 5.5
+    },
+    "expand2": {
+      "nodes": 13,
+      "edges": 15,
+      "chains": 0,
+      "buildMs": 1,
+      "medianMs": 6.6,
+      "maxMs": 7.1
+    },
+    "area-all": {
+      "nodes": 51,
+      "edges": 26,
+      "chains": 0,
+      "buildMs": 0.9,
+      "medianMs": 15.2,
+      "maxMs": 16.8
+    },
+    "all": {
+      "nodes": 316,
+      "edges": 173,
+      "chains": 0,
+      "buildMs": 1.5,
+      "medianMs": 152.1,
+      "maxMs": 157.7
+    },
+    "allChains": {
+      "nodes": 278,
+      "edges": 135,
+      "chains": 17,
+      "buildMs": 2,
+      "medianMs": 128.6,
+      "maxMs": 144.8
+    },
+    "perLevel": {
+      "views": 103,
+      "totalMs": 191,
+      "medianMs": 1.5,
+      "maxMs": 25.4,
+      "maxNodes": 6
+    }
+  },
+  "stability": {
+    "default": {
+      "addTask": {
+        "nodes": 316,
+        "unmoved": 121,
+        "movedOver50": 192,
+        "orderKept": 97.6,
+        "median": 76,
+        "p90": 76,
+        "max": 109,
+        "ms": 243.5
+      },
+      "addCrossTask": {
+        "nodes": 316,
+        "unmoved": 0,
+        "movedOver50": 260,
+        "orderKept": 33.4,
+        "median": 658,
+        "p90": 1097,
+        "max": 1484,
+        "ms": 164.9
+      },
+      "expandArea": {
+        "nodes": 6,
+        "unmoved": 0,
+        "movedOver50": 5,
+        "orderKept": 86.7,
+        "median": 276,
+        "p90": 283,
+        "max": 283,
+        "ms": 7
+      },
+      "expandFeature": {
+        "nodes": 10,
+        "unmoved": 2,
+        "movedOver50": 8,
+        "orderKept": 88.9,
+        "median": 237,
+        "p90": 237,
+        "max": 237,
+        "ms": 7.2
+      }
+    },
+    "modelOrder": {
+      "addTask": {
+        "nodes": 316,
+        "unmoved": 16,
+        "movedOver50": 297,
+        "orderKept": 99.7,
+        "median": 76,
+        "p90": 76,
+        "max": 109,
+        "ms": 151.6
+      },
+      "addCrossTask": {
+        "nodes": 316,
+        "unmoved": 0,
+        "movedOver50": 262,
+        "orderKept": 67.5,
+        "median": 454,
+        "p90": 756,
+        "max": 1042,
+        "ms": 161.2
+      },
+      "expandArea": {
+        "nodes": 6,
+        "unmoved": 1,
+        "movedOver50": 4,
+        "orderKept": 86.7,
+        "median": 224,
+        "p90": 234,
+        "max": 234,
+        "ms": 5.6
+      },
+      "expandFeature": {
+        "nodes": 10,
+        "unmoved": 3,
+        "movedOver50": 7,
+        "orderKept": 91.1,
+        "median": 215,
+        "p90": 237,
+        "max": 237,
+        "ms": 7.3
+      }
+    },
+    "forceOrder": {
+      "addTask": {
+        "nodes": 316,
+        "unmoved": 16,
+        "movedOver50": 297,
+        "orderKept": 99.7,
+        "median": 76,
+        "p90": 76,
+        "max": 109,
+        "ms": 144.7
+      },
+      "addCrossTask": {
+        "nodes": 316,
+        "unmoved": 0,
+        "movedOver50": 262,
+        "orderKept": 67.5,
+        "median": 454,
+        "p90": 756,
+        "max": 1042,
+        "ms": 152.1
+      },
+      "expandArea": {
+        "nodes": 6,
+        "unmoved": 1,
+        "movedOver50": 4,
+        "orderKept": 86.7,
+        "median": 224,
+        "p90": 234,
+        "max": 234,
+        "ms": 6.1
+      },
+      "expandFeature": {
+        "nodes": 10,
+        "unmoved": 3,
+        "movedOver50": 7,
+        "orderKept": 91.1,
+        "median": 215,
+        "p90": 237,
+        "max": 237,
+        "ms": 7.6
+      }
+    },
+    "semiInteractive": {
+      "addTask": {
+        "nodes": 316,
+        "unmoved": 121,
+        "movedOver50": 192,
+        "orderKept": 97.6,
+        "median": 76,
+        "p90": 76,
+        "max": 109,
+        "ms": 131.3
+      },
+      "addCrossTask": {
+        "nodes": 316,
+        "unmoved": 0,
+        "movedOver50": 260,
+        "orderKept": 33.4,
+        "median": 658,
+        "p90": 1097,
+        "max": 1484,
+        "ms": 131.5
+      },
+      "expandArea": {
+        "nodes": 6,
+        "unmoved": 0,
+        "movedOver50": 5,
+        "orderKept": 86.7,
+        "median": 276,
+        "p90": 283,
+        "max": 283,
+        "ms": 4.7
+      },
+      "expandFeature": {
+        "nodes": 10,
+        "unmoved": 2,
+        "movedOver50": 8,
+        "orderKept": 88.9,
+        "median": 237,
+        "p90": 237,
+        "max": 237,
+        "ms": 7
+      }
+    },
+    "interactive": {
+      "addTask": {
+        "nodes": 316,
+        "unmoved": 212,
+        "movedOver50": 104,
+        "orderKept": 86.6,
+        "median": 0,
+        "p90": 1290,
+        "max": 1543,
+        "ms": 104.2
+      },
+      "addCrossTask": {
+        "nodes": 316,
+        "unmoved": 304,
+        "movedOver50": 12,
+        "orderKept": 99.5,
+        "median": 0,
+        "p90": 0,
+        "max": 54,
+        "ms": 86.4
+      },
+      "expandArea": {
+        "nodes": 6,
+        "unmoved": 0,
+        "movedOver50": 6,
+        "orderKept": 40,
+        "median": 257,
+        "p90": 431,
+        "max": 431,
+        "ms": 3.6
+      },
+      "expandFeature": {
+        "nodes": 10,
+        "unmoved": 0,
+        "movedOver50": 10,
+        "orderKept": 11.1,
+        "median": 155,
+        "p90": 273,
+        "max": 273,
+        "ms": 4.2
+      }
+    }
+  },
+  "flat": {
+    "nodes": 40,
+    "edges": 32,
+    "default": {
+      "nodes": 40,
+      "unmoved": 17,
+      "movedOver50": 23,
+      "orderKept": 77.9,
+      "median": 60,
+      "p90": 360,
+      "max": 360,
+      "ms": 22.8
+    },
+    "modelOrder": {
+      "nodes": 40,
+      "unmoved": 40,
+      "movedOver50": 0,
+      "orderKept": 100,
+      "median": 0,
+      "p90": 0,
+      "max": 0,
+      "ms": 20
+    },
+    "forceOrder": {
+      "nodes": 40,
+      "unmoved": 40,
+      "movedOver50": 0,
+      "orderKept": 100,
+      "median": 0,
+      "p90": 0,
+      "max": 0,
+      "ms": 32
+    },
+    "semiInteractive": {
+      "nodes": 40,
+      "unmoved": 17,
+      "movedOver50": 23,
+      "orderKept": 77.9,
+      "median": 60,
+      "p90": 360,
+      "max": 360,
+      "ms": 15.2
+    },
+    "interactive": {
+      "nodes": 40,
+      "unmoved": 32,
+      "movedOver50": 8,
+      "orderKept": 81,
+      "median": 0,
+      "p90": 808,
+      "max": 808,
+      "ms": 15.3
+    }
+  },
+  "shots": {
+    "top": {
+      "width": 1268,
+      "height": 220,
+      "png": "top.png",
+      "scale": 1
+    },
+    "expand2": {
+      "width": 1717,
+      "height": 457,
+      "png": "expand2.png",
+      "scale": 1
+    },
+    "area": {
+      "width": 440,
+      "height": 264,
+      "png": "area.png",
+      "scale": 1
+    },
+    "area-all": {
+      "width": 2440,
+      "height": 700,
+      "png": "area-all.png",
+      "scale": 0.98
+    },
+    "allChains": {
+      "width": 15742,
+      "height": 2223,
+      "png": "allChains.png",
+      "scale": 1
+    },
+    "all": {
+      "width": 19392,
+      "height": 2195,
+      "png": "all.png",
+      "scale": 0.12
+    }
+  }
+}

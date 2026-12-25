@@ -495,7 +495,7 @@ S2.1 (elkjs spike): no dependencies; any time before T1.2
 | Task | Content |
 |---|---|
 | T1.1 | Shared graph logic: `lift.js`, `chains.js`, `rollup.js`, `frontier.js`, with unit tests; the ready frontier and the critical path in the CLI (eval 3, moved from Phase 2) |
-| T1.2 | Rendering pipeline: ELK worker → SVG; drill-in, breadcrumbs, edge stubs, expand in place |
+| T1.2 | Rendering pipeline: ELK worker → SVG; drill-in, breadcrumbs, edge stubs, expand in place. From S2.1: model order for stability, animated moves, the worker started on page load, edge counts as ELK labels |
 | T1.3 | Work-graph specifics: fork/join lanes, chains, ready frontier, critical path (G4) |
 | T1.4 | Node panel, outline view, linked-node highlighting across both graphs; concern lenses (from `concerns --json`, T2.5) |
 | T1.5 | Inbox with `text-options`, batched rounds, suggestions with rating chips |

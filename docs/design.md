@@ -1043,7 +1043,9 @@ replaces the page.
   merged into `{count, kinds[]}`, no derived edge where a real one already exists) →
   `shared/chains.js` (collapse strictly sequential runs, G4b) → ELK in a Web Worker
   (`layered`; work graph `RIGHT`, system map `DOWN`; `INCLUDE_CHILDREN` for expand-in-place)
-  → SVG. Relayout is incremental: positions of unchanged nodes are passed in as hints.
+  → SVG. Layout is stable through model order (`considerModelOrder: NODES_AND_EDGES`,
+  children given in their stored order), and moves between layouts are animated. The
+  worker starts when the page loads. A view never opens everything (S2.1, §14 V6).
 - **Interactions** (v1): drill in (breadcrumb, edge stubs at the border), expand in
   place, select (highlights linked nodes in the other graph), one lens at a time,
   ready frontier and critical path toggles, a status bar per parent.
@@ -1182,7 +1184,7 @@ It is stored and shown, never followed as instructions.
 | V3 | How does a Monitor behave across `/clear`, compaction and long idle periods? **From the Monitor tool itself:** it expires after at most 30 minutes (`timeout_ms` ≤ 1,800,000) with one notice, and must be re-armed; SKILL.md says so. An idle day costs about 48 re-arms. **Settled (T0.10):** the Monitor survives `/clear`. Its next line reached the cleared session, which didn't know the skill: it tried a bare `vision-ide pending`, then loaded the skill and handled the message once. The wake line now names the skill, and `vi chat` gives the cleared session the recent messages (it had read the whole `chat.jsonl`). A second `/vision-ide` while the Monitor ran armed no second one. Session check 3 confirmed the Monitor surviving `/clear` again (that time the cleared session stopped at the "Use skill" prompt; see V1). **Open:** compaction and re-arming after expiry (session check steps 7–8). | §6.4 recovery |
 | V4 | Where does Agent-tool worktree isolation put the worktree and branch, and how is it cleaned up? Can the subagent run the CLI there? | Phase 4 execution |
 | V5 | Is `fs.watch` with `recursive: true` reliable on Linux and macOS with Node 22 for ~1,000 files? **Linux: works** (T0.6: a node edit reaches the page in about 150 ms, which is the debounce). macOS and large trees are still to check. Where recursive watching is unavailable, the server polls every 500 ms (tested). | state push |
-| V6 | elkjs on ~300 nodes across 3–4 levels with `INCLUDE_CHILDREN`: layout time and stability | the spike that runs alongside Phase 2 |
+| V6 | elkjs on ~300 nodes across 3–4 levels with `INCLUDE_CHILDREN`: layout time and stability. **Settled (S2.1, `spikes/elk/README.md`): go.** Chrome 156, headless: 316 nodes in 4 levels lay out in 150 ms warm and 440 ms cold (110 ms of it starting the worker); the views the UI shows (a level, expand in place, one area fully open: 3–51 nodes) take 1–15 ms. Stability: model order keeps 99.7% of node-pair order when a task is added (100% on a flat level of 40), and 87–91% when expanding in place, where the neighbours must make room. Position hints don't work: semi-interactive changes nothing with `INCLUDE_CHILDREN`, and interactive throws `UnsupportedGraphException` (without nested layout it does worse). Everything open is a strip 19,400 px wide, so views stay drilled in. Screenshots in `spikes/elk/results/`. | the spike that runs alongside Phase 2 |
 
 ## 15. Deferred, with the reason
 
