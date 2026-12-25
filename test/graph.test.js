@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { foldChains } from '../skills/vision-ide/assets/shared/chains.js';
-import { criticalPath, obstacles, readyFrontier } from '../skills/vision-ide/assets/shared/frontier.js';
+import { criticalEdges, criticalPath, obstacles, readyFrontier } from '../skills/vision-ide/assets/shared/frontier.js';
 import { makeModel } from '../skills/vision-ide/assets/shared/graph.js';
 import { liftView } from '../skills/vision-ide/assets/shared/lift.js';
 import { blockers, displayStatus, isFinished, statusCounts } from '../skills/vision-ide/assets/shared/rollup.js';
@@ -114,6 +114,8 @@ test('the critical path counts unfinished leaves, through inherited dependencies
     docs: 'ready', later: ['fog', { edges: [{ to: 'ui', kind: 'informs' }] }],
   });
   assert.deepEqual(criticalPath(m), ['sheet', 'wires', 'api', 'ui']);
+  assert.deepEqual([...criticalEdges(m, criticalPath(m))].map((e) => `${e.from} > ${e.to}`), ['wires > sheet', 'build > design', 'ui > api'],
+    'the edges behind it, a parent\'s included');
   assert.deepEqual(criticalPath(model({ a: 'done' })), []);
   assert.deepEqual(criticalPath(model({ a: 'ready', b: 'ready' })), ['a'], 'a tie goes to the first');
 });
@@ -213,7 +215,8 @@ test('chains: a strict run folds into one block at its first step, and keeps the
   assert.deepEqual(shown(folded), ['x', 'y', 'chain:a[a b c]', 'p', 'q']);
   assert.deepEqual(lines(folded).map((l) => l.split(' real')[0]), ['x > chain:a', 'y > chain:a', 'chain:a > p', 'chain:a > q']);
   assert.deepEqual(shown(foldChains(v, { open: ['chain:a'] })), shown(v));
-  assert.deepEqual(foldChains(v, { min: 4 }), v);
+  assert.deepEqual(foldChains(v, { open: ['chain:a'] }).unfolded, new Map([['chain:a', ['a', 'b', 'c']]]), 'so it can be folded again');
+  assert.deepEqual(foldChains(v, { min: 4 }), { ...v, unfolded: new Map() });
 });
 
 test('chains: anything joining or leaving mid-run ends it; parents and soft edges are no steps', () => {

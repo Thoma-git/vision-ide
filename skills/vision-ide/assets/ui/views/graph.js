@@ -3,11 +3,16 @@
  * The system map and the work graph (design §10): one level at a time, drilled into with
  * the breadcrumb as the way back, or opened in place.
  *
- * state → makeModel → liftView (shared/) → ELK in a Web Worker → SVG (graph/draw.js).
+ * The work graph also folds strictly sequential steps into one block, and marks what can
+ * start now and the critical path (G4).
+ *
+ * state → makeModel → liftView, foldChains (shared/) → ELK in a Web Worker → SVG (graph/draw.js).
  */
+import { foldChains } from '../../shared/chains.js';
+import { criticalEdges, criticalPath, readyFrontier } from '../../shared/frontier.js';
 import { lineage, makeModel } from '../../shared/graph.js';
 import { liftView } from '../../shared/lift.js';
-import { displayStatus } from '../../shared/rollup.js';
+import { displayStatus, isFinished, statusCounts } from '../../shared/rollup.js';
 import { el } from '../dom.js';
 import { Drawing, headerWidth } from '../graph/draw.js';
 import { readLayout, toElk } from '../graph/elk-graph.js';
@@ -27,6 +32,9 @@ const DIRECTIONS = /** @type {const} */ ({ system: 'DOWN', work: 'RIGHT' });
 const WORDS = { 'depends-on': 'depends on', 'reads-writes': 'reads and writes', emits: 'emits to', 'deploys-to': 'deploys to' };
 const words = (/** @type {string} */ kind) => WORDS[kind] ?? kind;
 
+/** @param {number} n @param {string} word */
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
 /** @param {string} id @returns {any} */
 const byId = (id) => document.getElementById(id);
 
@@ -40,6 +48,8 @@ export class GraphView {
     this.elk.layout({ id: 'warm-up', children: [], edges: [] }).catch(() => {});
     /** @type {Model | null} */
     this.model = null;
+    /** @type {View | null} what was last drawn, or is being laid out */
+    this.view = null;
     /** @type {Map<string, number>} open questions by node */
     this.questions = new Map();
     /** @type {Graph} */
@@ -49,11 +59,40 @@ export class GraphView {
     this.visible = false;
     /** @type {Set<string>} nodes opened in place, in either graph */
     this.expanded = new Set();
+    /** @type {Set<string>} chains (`chain:<first step>`) shown step by step */
+    this.openChains = new Set();
+    /** @type {Set<string>} work leaves that can start now */
+    this.ready = new Set();
+    /** @type {Set<string>} */
+    this.critical = new Set();
+    /** @type {Set<Edge>} */
+    this.criticalEdges = new Set();
     /** @type {string | null} */
     this.selected = null;
+    for (const name of ['ready', 'critical']) {
+      const button = byId(`toggle-${name}`);
+      button.addEventListener('click', () => {
+        const on = button.getAttribute('aria-pressed') !== 'true';
+        button.setAttribute('aria-pressed', String(on));
+        byId('graph-canvas').classList.toggle(`show-${name}`, on);
+      });
+    }
     this.request = 0;
     this.drawing = new Drawing(byId('graph-canvas'), {
-      onSelect,
+      onSelect: (id) => {
+        if (!id.startsWith('chain:')) {
+          onSelect(id);
+          return;
+        }
+        this.openChains.add(id);
+        this.target = id.slice('chain:'.length);
+        this.render();
+      },
+      onFold: (first) => {
+        this.target = `chain:${first}`;
+        this.openChains.delete(this.target);
+        this.render();
+      },
       onToggle: (id) => {
         if (!this.expanded.delete(id)) this.expanded.add(id);
         this.render({ reveal: id });
@@ -70,6 +109,12 @@ export class GraphView {
   /** @param {State} state */
   setState(state) {
     this.model = makeModel(state.nodes, state.records);
+    const path = criticalPath(this.model);
+    this.ready = new Set(readyFrontier(this.model));
+    this.critical = new Set(path);
+    this.criticalEdges = criticalEdges(this.model, path);
+    byId('toggle-ready').textContent = `Can start now (${this.ready.size})`;
+    byId('toggle-critical').textContent = `Critical path (${path.length})`;
     this.questions = new Map();
     for (const r of state.records) {
       if (r.kind === 'question' && r.data.status === 'open') this.questions.set(r.data.node, (this.questions.get(r.data.node) ?? 0) + 1);
@@ -88,7 +133,12 @@ export class GraphView {
   /** @param {string | null} id */
   select(id) {
     this.selected = id;
-    this.drawing.select(id);
+    this.drawing.select(this.shownAs(id));
+  }
+
+  /** The block that holds a step, when its chain is folded. @param {string | null} id @returns {string | null} */
+  shownAs(id) {
+    return this.view?.nodes.find((n) => id !== null && n.chain?.includes(id))?.id ?? id;
   }
 
   /** Open the level a node is on, and show it there. @param {string} id */
@@ -109,9 +159,39 @@ export class GraphView {
   info(model, id) {
     const parts = model.nodes.get(id)?.children.length ?? 0;
     const status = displayStatus(model, id);
-    const questions = this.questions.get(id) ?? 0;
-    const meta = [status, ...(parts ? [`${parts} part${parts > 1 ? 's' : ''}`] : []), ...(questions ? [`${questions} question${questions > 1 ? 's' : ''}`] : [])].join(' · ');
-    return { title: this.title(id), status, meta, parts, expanded: parts > 0 && this.expanded.has(id) };
+    const expanded = parts > 0 && this.expanded.has(id);
+    const can = this.under(this.ready, id);
+    const meta = [status, ...(parts ? [plural(parts, 'part')] : []), ...(parts && can ? [`${can} can start`] : []), ...this.asked([id])].join(' · ');
+    const fold = this.view?.unfolded?.get(`chain:${id}`)?.length;
+    return {
+      title: this.title(id), status, meta, parts, expanded, ...(parts ? { counts: statusCounts(model, id) } : {}), ...(fold ? { fold } : {}),
+      // An open node shows its marked parts themselves.
+      ready: !expanded && can > 0, critical: !expanded && this.under(this.critical, id) > 0,
+    };
+  }
+
+  /** A folded chain: its ends, and where it stands. @param {Model} model @param {string[]} steps @returns {NodeInfo} */
+  chainInfo(model, steps) {
+    const now = steps.find((s) => !isFinished(model, s));
+    const finished = steps.filter((s) => isFinished(model, s)).length;
+    const status = now === undefined ? 'done' : displayStatus(model, now);
+    const meta = [plural(steps.length, 'step'), ...(finished ? [`${finished} finished`] : []), ...(now ? [status] : []), ...this.asked(steps)].join(' · ');
+    return {
+      title: `${this.title(steps[0])} … ${this.title(steps[steps.length - 1])}`, status, meta, parts: 0, expanded: false, chain: true,
+      ready: steps.some((s) => this.ready.has(s)), critical: steps.some((s) => this.critical.has(s)),
+    };
+  }
+
+  /** How many of these leaves are the node or lie under it. @param {Set<string>} leaves @param {string} id */
+  under(leaves, id) {
+    const { model } = this;
+    return model ? [...leaves].filter((l) => lineage(model, l).includes(id)).length : 0;
+  }
+
+  /** @param {string[]} ids @returns {string[]} */
+  asked(ids) {
+    const n = ids.reduce((sum, id) => sum + (this.questions.get(id) ?? 0), 0);
+    return n ? [plural(n, 'question')] : [];
   }
 
   /** @param {{ reveal?: string }} [options] */
@@ -126,7 +206,13 @@ export class GraphView {
     this.around(null, null);
     this.showEdges([], []);
 
-    const view = liftView(model, { graph, root, expanded: this.expanded });
+    byId('graph-toggles').hidden = graph !== 'work';
+
+    const lifted = liftView(model, { graph, root, expanded: this.expanded });
+    // A step someone asked to see opens its chain.
+    if (this.target) for (const n of foldChains(lifted).nodes) if (n.chain?.includes(this.target)) this.openChains.add(n.id);
+    const view = graph === 'work' ? foldChains(lifted, { open: this.openChains }) : lifted;
+    this.view = view;
     if (!view.nodes.length) {
       this.drawing.clear();
       this.message(root === null ? 'Nothing here yet. Tell the agent what you want to build.' : `${this.title(root)} has no parts yet.`);
@@ -135,8 +221,13 @@ export class GraphView {
     }
     /** @type {Map<string, NodeInfo>} */
     const infos = new Map();
-    const info = (/** @type {string} */ id) => infos.get(id) ?? infos.set(id, this.info(model, id)).get(id) ?? this.info(model, id);
-    const visible = new Set(view.nodes.map((n) => n.id));
+    const visible = new Map(view.nodes.map((n) => [n.id, n]));
+    const info = (/** @type {string} */ id) => {
+      const chain = visible.get(id)?.chain;
+      const known = infos.get(id) ?? (chain ? this.chainInfo(model, chain) : this.info(model, id));
+      infos.set(id, known);
+      return known;
+    };
     const widthOf = (/** @type {string} */ id) => (visible.has(id) ? headerWidth(info(id)) : headerWidth({ title: `→ ${this.title(id)}` }));
     let laid;
     try {
@@ -151,13 +242,17 @@ export class GraphView {
     if (mine !== this.request) return; // a newer drawing is on its way
     this.message('');
     this.around(root, view);
-    this.drawing.draw(readLayout(laid, view), { info, selected: this.selected, edgeTitle: (r) => this.sentences(r.line.edges).join('\n') });
+    this.drawing.draw(readLayout(laid, view), {
+      info, selected: this.shownAs(this.selected),
+      edgeTitle: (r) => this.sentences(r.line.edges).join('\n'),
+      isCritical: ({ line }) => [...line.edges, ...('implied' in line ? line.implied : [])].some((e) => this.criticalEdges.has(e)),
+    });
     if (this.target && visible.has(this.target)) {
       this.drawing.reveal(this.target);
       this.drawing.focus(this.target);
-      this.target = undefined;
       this.focusCrumb = false;
     } else if (reveal) this.drawing.reveal(reveal);
+    this.target = undefined;
     this.moveFocus();
   }
 

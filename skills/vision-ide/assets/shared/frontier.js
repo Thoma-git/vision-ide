@@ -101,3 +101,17 @@ export function criticalPath(model) {
   for (let s = longest(model.roots.work.map(endingIn)); s; s = s.before) path.unshift(s.leaf);
   return path;
 }
+
+/**
+ * The stored edges that make the critical path a chain: between two steps in a row, each
+ * `depends-on` of the later one, or of an ancestor, that waits for the earlier one.
+ * @param {Model} model
+ * @param {string[]} path  from criticalPath
+ * @returns {Set<import('./graph.js').Edge>}
+ */
+export function criticalEdges(model, path) {
+  return new Set(path.slice(1).flatMap((leaf, i) => {
+    const before = lineage(model, path[i]);
+    return lineage(model, leaf).flatMap((n) => (model.edges.get(n) ?? []).filter((e) => e.kind === 'depends-on' && before.includes(e.to)));
+  }));
+}

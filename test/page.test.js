@@ -152,6 +152,67 @@ test('the graphs: open in place, drill in, follow a stub, and the way back, by m
   assert.deepEqual(page.problems, []);
 });
 
+test('the work graph: chains fold and unfold, and what can start and the critical path stand out', { skip }, async (t) => {
+  /** @param {string} id @param {string} status @param {string[]} [deps] */
+  const work = (id, status, deps = []) => nodeMd({ id, title: `Step ${id}`, graph: 'work', status, summary: 'A step.', type: 'task', mode: 'afk', touches: ['app'], done_when: ['it works'], edges: deps.map((to) => ({ to, kind: 'depends-on' })) });
+  const { info } = serve(t, {
+    'system/app/node.md': nodeMd({ id: 'app', title: 'App', graph: 'system', status: 'sketched', summary: 'The app.' }),
+    'work/a/node.md': work('a', 'done'), 'work/b/node.md': work('b', 'ready', ['a']), 'work/c/node.md': work('c', 'ready', ['b']),
+    'work/side/node.md': work('side', 'ready'),
+    'work/end/node.md': nodeMd({ id: 'end', title: 'End', graph: 'work', status: 'sketched', summary: 'The end.', edges: [{ to: 'c', kind: 'depends-on' }, { to: 'side', kind: 'depends-on' }] }),
+    'work/end/x/node.md': work('x', 'ready'), 'work/end/y/node.md': work('y', 'done'), 'work/end/z/node.md': work('z', 'fog', ['x']),
+  });
+  const page = await launchChrome(t, /** @type {string} */ (chrome));
+  await page.open(`${info.url}#work`);
+  const NODES = "[...document.querySelectorAll('.g-node')].map((g) => g.dataset.id).join(' ')";
+  /** @param {string} name */
+  const marked = (name) => page.evaluate(`[...document.querySelectorAll('.g-node.${name}')].map((g) => g.dataset.id).join(' ')`);
+  /** @param {string} target */
+  const click = (target) => page.evaluate(`document.querySelector('${target}').dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
+  const STROKE = "getComputedStyle(document.querySelector('.g-node[data-id=end] > .box')).strokeWidth";
+
+  await page.evaluate("location.hash = 'work'");
+  await page.until(`${NODES} === 'chain:a end side'`);
+  assert.equal(await page.evaluate("document.querySelector('.g-node.chain .name').textContent"), 'Step a … Step c');
+  assert.equal(await page.evaluate("document.querySelector('.g-node.chain .meta').textContent"), '3 steps · 1 finished · ready');
+  assert.equal(await marked('can-start'), 'chain:a side');
+  assert.equal(await marked('critical'), 'chain:a end');
+  assert.equal(await page.evaluate("[...document.querySelectorAll('.g-edge.critical')].map((e) => e.dataset.source + '>' + e.dataset.target).join(' ')"), 'chain:a>end');
+  assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.g-node[data-id=end] .g-bar rect')].map((r) => r.dataset.count + ' ' + r.dataset.status)"), ['1 done', '2 blocked']);
+
+  // The toggles name the numbers and switch each highlight.
+  assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.toggle')].map((b) => b.textContent)"), ['Can start now (2)', 'Critical path (4)']);
+  assert.equal(await page.evaluate(STROKE), '2px');
+  await click('#toggle-critical');
+  assert.equal(await page.evaluate(STROKE), '1px');
+  assert.equal(await page.evaluate("document.getElementById('toggle-critical').getAttribute('aria-pressed')"), 'false');
+
+  // Unfold: the steps, the focus on the first; fold it again from there.
+  await click('.g-node.chain > .g-main');
+  await page.until(`${NODES} === 'a b c end side' && document.activeElement?.parentNode.dataset.id === 'a'`);
+  assert.equal(await marked('can-start'), 'b side');
+  await click('.g-node[data-id=c] > .g-main');
+  assert.equal(await page.evaluate("document.getElementById('context-node').textContent"), 'Step c (c)');
+  await click('.g-node[data-id=end] > .g-main');
+  await click('#toggle-critical');
+  assert.equal(await page.evaluate(STROKE), '3px', 'a selected node on the critical path still shows as selected');
+  await click('.g-node[data-id=c] > .g-main');
+  await click('.g-node[data-id=a] > .g-fold');
+  await page.until(`${NODES} === 'chain:a end side'`);
+  assert.equal(await page.evaluate("document.querySelector('.g-node.selected')?.dataset.id"), 'chain:a', 'the block shows that it holds the selected step');
+
+  // A stub to a step inside a folded chain opens it.
+  await page.evaluate("location.hash = 'work/end'");
+  await page.until(`${NODES} === 'x y z'`);
+  await click('#graph-around a');
+  await page.until(`${NODES} === 'a b c end side' && document.activeElement?.parentNode.dataset.id === 'c'`);
+
+  // The system map has no chains and no highlights.
+  await page.evaluate("location.hash = 'system'");
+  await page.until(`${NODES} === 'app' && document.getElementById('graph-toggles').hidden`);
+  assert.deepEqual(page.problems, []);
+});
+
 test('an empty project: the graphs say so', { skip }, async (t) => {
   const { info } = serve(t, { 'README.md': '# x\n' });
   const page = await launchChrome(t, /** @type {string} */ (chrome));

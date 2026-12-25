@@ -12,6 +12,7 @@
   --work: #2f5fd0;
   --warn: #9a5b00;
   --warn-bg: #fff4de;
+  --crit: #a3317f;
   --err: #b3261e;
   --err-bg: #fdecea;
   font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -29,6 +30,7 @@
     --work: #8fb0ff;
     --warn: #f2b84b;
     --warn-bg: #3a2e14;
+    --crit: #f08fc8;
     --err: #ff8a80;
     --err-bg: #3c1f1c;
   }
@@ -90,6 +92,13 @@ main { flex: 1; display: grid; grid-template-columns: minmax(0, 3fr) minmax(320p
 
 [hidden] { display: none !important; }
 .graph { display: flex; flex-direction: column; min-height: 0; min-width: 0; border-right: 1px solid var(--line); }
+.graph-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+.toggles { display: flex; gap: 6px; padding: 6px 20px 0; }
+.toggle { font-size: 13px; padding: 2px 10px; border-radius: 6px; border: 1px solid var(--line); background: none; color: var(--muted); cursor: pointer; }
+.toggle::before { content: ""; display: inline-block; width: 11px; height: 11px; margin-right: 6px; border-radius: 3px; vertical-align: -1px; border: 1px solid var(--muted); }
+.toggle[aria-pressed="true"] { color: var(--text); border-color: var(--muted); }
+.toggle-ready[aria-pressed="true"]::before { background: color-mix(in srgb, var(--work) 30%, var(--panel)); border-color: var(--work); }
+.toggle-critical[aria-pressed="true"]::before { border: 2.5px solid var(--crit); }
 .crumbs { list-style: none; display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 10px 20px 6px; }
 .crumbs li + li::before { content: "/"; color: var(--muted); margin-right: 4px; }
 .crumbs a, .around a { color: var(--accent); }
@@ -115,10 +124,21 @@ main { flex: 1; display: grid; grid-template-columns: minmax(0, 3fr) minmax(320p
 .g-node[data-status="blocked"] .bar { fill: var(--warn); }
 .g-node[data-status="fog"] > .box { stroke-dasharray: 3 3; }
 .g-node[data-status="dropped"], .g-node[data-status="out-of-scope"] { opacity: .55; }
+.g-node.chain > .box { filter: drop-shadow(3px 3px 0 var(--line)) drop-shadow(1px 1px 0 var(--muted)); }
+.g-bar rect { fill: var(--muted); opacity: .45; }
+.g-bar [data-status="done"] { fill: var(--ok); opacity: 1; }
+.g-bar [data-status="ready"], .g-bar [data-status="in-progress"], .g-bar [data-status="review"] { fill: var(--work); opacity: 1; }
+.g-bar [data-status="blocked"] { fill: var(--warn); opacity: 1; }
+.g-bar [data-status="fog"], .g-bar [data-status="dropped"], .g-bar [data-status="out-of-scope"] { opacity: .2; }
+/* What can start is filled, the critical path is outlined, so a node can show both. */
+.show-ready .g-node.can-start > .box { fill: color-mix(in srgb, var(--work) 16%, var(--panel)); }
+.show-critical .g-node.critical > .box { stroke: var(--crit); stroke-width: 2; }
+/* After the highlights, and at least as specific: selection and focus always show. */
+.canvas .g-node.selected.selected > .box { stroke: var(--accent); stroke-width: 3; }
+.canvas .g-node:has(> .g-main:focus-visible) > .box, .g-tool:focus-visible rect, .g-border:focus-visible rect { stroke: var(--accent); stroke-width: 3; }
+.show-critical .g-edge.critical .stroke { stroke: var(--crit); stroke-width: 2.6; }
 .g-main, .g-tool, .g-border, .g-edge { cursor: pointer; outline: none; }
 .g-node:has(> .g-main:hover) > .box { stroke: var(--accent); }
-.g-node.selected > .box { stroke: var(--accent); stroke-width: 2.5; }
-.g-node:has(> .g-main:focus-visible) > .box, .g-tool:focus-visible rect, .g-border:focus-visible rect { stroke: var(--accent); stroke-width: 2.5; }
 .g-tool rect { fill: transparent; stroke: transparent; rx: 5px; }
 .g-tool:hover rect { fill: var(--line); }
 .g-tool path { stroke: var(--muted); stroke-width: 1.6; fill: none; stroke-linecap: round; stroke-linejoin: round; }
@@ -130,7 +150,7 @@ main { flex: 1; display: grid; grid-template-columns: minmax(0, 3fr) minmax(320p
 .g-edge .wide { fill: none; stroke: transparent; stroke-width: 12; }
 .g-edge:hover .stroke, .g-edge.picked .stroke { stroke: var(--accent); stroke-width: 2.2; }
 .canvas .g-edge text { font-size: 11px; fill: var(--muted); }
-#g-arrow path { fill: var(--muted); }
+#g-arrow path { fill: var(--muted); fill: context-stroke; }
 .fresh { animation: appear .25s ease .1s backwards; }
 @keyframes appear { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {

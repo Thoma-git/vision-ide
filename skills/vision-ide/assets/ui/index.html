@@ -48,9 +48,15 @@
   <main>
     <section id="graph" class="graph" aria-labelledby="graph-title" hidden>
       <h2 id="graph-title" class="visually-hidden">Graph</h2>
-      <nav aria-label="Where you are"><ol id="crumbs" class="crumbs"></ol></nav>
+      <div class="graph-top">
+        <nav aria-label="Where you are"><ol id="crumbs" class="crumbs"></ol></nav>
+        <div id="graph-toggles" class="toggles" role="group" aria-label="Highlight" hidden>
+          <button type="button" id="toggle-ready" class="toggle toggle-ready" aria-pressed="true"></button>
+          <button type="button" id="toggle-critical" class="toggle toggle-critical" aria-pressed="true"></button>
+        </div>
+      </div>
       <p id="graph-around" class="around" hidden></p>
-      <div id="graph-canvas" class="canvas"></div>
+      <div id="graph-canvas" class="canvas show-ready show-critical"></div>
       <p id="graph-message" class="muted message" role="status" hidden></p>
       <div id="graph-edges" class="edges" role="status" hidden></div>
     </section>

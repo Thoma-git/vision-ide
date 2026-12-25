@@ -1066,6 +1066,13 @@ view.
   Clicking one lists the stored edges it stands for and those it covers. Stubs are pills
   pinned to the view's first or last layer; the drilled-in node's own edges, which hold for
   the whole view, are named above it.
+- **The work graph's own** (T1.3): chains start folded, as a stacked block with its first
+  and last step and where it stands; clicking it shows the steps, and the first step can
+  fold them again. A stub to a folded step opens its chain. "Can start now" (filled) and
+  "Critical path" (outlined, with the lines that make it) are two toggles with their
+  counts, both on at first; a closed parent or a chain is marked when it holds such a
+  leaf. Lanes come from the layered layout.
+- **Status bar** (both graphs): each parent shows its parts' statuses as a stacked bar.
 - **Interactions** (v1): drill in (breadcrumb, edge stubs at the border), expand in
   place, select (highlights linked nodes in the other graph), one lens at a time,
   ready frontier and critical path toggles, a status bar per parent.

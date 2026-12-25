@@ -19,7 +19,7 @@
 /** @typedef {{ id: string, line: Line | Stub, stub: boolean, points: Point[], label: (Box & { text: string }) | null }} Route */
 /** @typedef {{ width: number, height: number, nodes: Map<string, Box>, border: BorderNode[], routes: Route[] }} Layout */
 
-export const HEADER = 48;
+export const HEADER = 50;
 export const STUB_HEIGHT = 26;
 const PAD = 14;
 

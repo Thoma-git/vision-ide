@@ -41,6 +41,7 @@ import { lineage } from './graph.js';
  * @property {ViewNode[]} nodes          parents before children, siblings in stored order
  * @property {Line[]} lines
  * @property {Stub[]} stubs
+ * @property {Map<string, string[]>} [unfolded]  chains left open, chain id → steps (chains.js)
  * @property {Map<string, Edge[]>} inside  edges not drawn: both ends within this one visible node
  */
 

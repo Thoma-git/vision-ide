@@ -14,13 +14,19 @@ import { HEADER, STUB_HEIGHT } from './elk-graph.js';
 /** @typedef {import('./elk-graph.js').Route} Route */
 /** @typedef {import('./elk-graph.js').Point} Point */
 
-/** What a node shows. @typedef {{ title: string, status: string, meta: string, parts: number, expanded: boolean }} NodeInfo */
+/**
+ * What a node shows. `counts`: how many parts have each status, for the bar; `fold`: the
+ * steps of the open chain it starts; `chain`: it is a folded chain.
+ * @typedef {{ title: string, status: string, meta: string, parts: number, expanded: boolean, counts?: Record<string, number>,
+ *   fold?: number, chain?: boolean, ready?: boolean, critical?: boolean }} NodeInfo
+ */
 
 /**
  * @typedef {object} Handlers
  * @property {(id: string) => void} onSelect
  * @property {(id: string) => void} onToggle   expand or collapse in place
  * @property {(id: string) => void} onDrill
+ * @property {(id: string) => void} onFold     fold the open chain that starts here
  * @property {(other: string) => void} onStub  the end outside the view was chosen
  * @property {(route: Route) => void} onEdge
  */
@@ -28,13 +34,14 @@ import { HEADER, STUB_HEIGHT } from './elk-graph.js';
 const FONT = '600 13px system-ui, -apple-system, "Segoe UI", sans-serif';
 const TEXT_X = 14;
 const TOOL = 24;
-const TOOLS_WIDTH = 2 * TOOL + 8;
+/** The bar shows these in this order, most settled first. */
+const BAR = ['done', 'review', 'in-progress', 'ready', 'blocked', 'specified', 'sketched', 'fog', 'dropped', 'out-of-scope'];
 const MIN_WIDTH = 120;
 const MAX_WIDTH = 260;
 /** Below this the text is hard to read; the canvas scrolls instead. */
 const MIN_SCALE = 0.7;
 
-const ICONS = { expand: 'M7 12h10M12 7v10', collapse: 'M7 12h10', drill: 'M9 7h8v8M17 7L7 17' };
+const ICONS = { expand: 'M7 12h10M12 7v10', collapse: 'M7 12h10', drill: 'M9 7h8v8M17 7L7 17', fold: 'M5 8l4 4-4 4M19 8l-4 4 4 4' };
 
 const context = document.createElement('canvas').getContext('2d');
 /** @param {string} text */
@@ -52,10 +59,13 @@ function clip(text, room) {
   return `${text.slice(0, end).trimEnd()}…`;
 }
 
-/** @param {{ title: string, meta?: string, parts?: number }} info */
-export function headerWidth({ title, meta = '', parts = 0 }) {
+/** The room a node's buttons take. @param {{ parts?: number, fold?: number }} info */
+const toolsWidth = ({ parts, fold }) => (parts ? 2 * TOOL + 8 : fold ? TOOL + 8 : 0);
+
+/** @param {{ title: string, meta?: string, parts?: number, fold?: number }} info */
+export function headerWidth({ title, meta = '', parts, fold }) {
   const text = Math.max(measure(title), measure(meta) * 0.88);
-  return Math.ceil(Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, text + 2 * TEXT_X + (parts ? TOOLS_WIDTH : 0))));
+  return Math.ceil(Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, text + 2 * TEXT_X + toolsWidth({ parts, fold }))));
 }
 
 /** @param {number} x @param {number} y */
@@ -119,9 +129,9 @@ export class Drawing {
 
   /**
    * @param {Layout} layout
-   * @param {{ info: (id: string) => NodeInfo, edgeTitle: (route: Route) => string, selected: string | null }} options
+   * @param {{ info: (id: string) => NodeInfo, edgeTitle: (route: Route) => string, isCritical: (route: Route) => boolean, selected: string | null }} options
    */
-  draw(layout, { info, edgeTitle, selected }) {
+  draw(layout, { info, edgeTitle, isCritical, selected }) {
     this.layout = layout;
     for (const [id, g] of this.elements) {
       if (layout.nodes.has(id)) continue;
@@ -137,7 +147,7 @@ export class Drawing {
       else this.nodeLayer.insertBefore(g, next);
       this.update(g, box, info(id));
     }
-    this.edgeLayer.replaceChildren(...layout.routes.map((r) => this.edge(r, edgeTitle(r))));
+    this.edgeLayer.replaceChildren(...layout.routes.map((r) => this.edge(r, edgeTitle(r), isCritical(r))));
     this.borderLayer.replaceChildren(...layout.border.map((b) => {
       const { title } = info(b.other);
       const text = b.direction === 'in' ? `${title} →` : `→ ${title}`;
@@ -154,7 +164,7 @@ export class Drawing {
   }
 
   clear() {
-    this.draw({ width: 0, height: 0, nodes: new Map(), border: [], routes: [] }, { info: () => ({ title: '', status: '', meta: '', parts: 0, expanded: false }), edgeTitle: () => '', selected: null });
+    this.draw({ width: 0, height: 0, nodes: new Map(), border: [], routes: [] }, { info: () => ({ title: '', status: '', meta: '', parts: 0, expanded: false }), edgeTitle: () => '', isCritical: () => false, selected: null });
   }
 
   /** @param {string} id */
@@ -176,26 +186,33 @@ export class Drawing {
     g.style.transform = at(box.x, box.y);
     g.dataset.status = info.status;
     g.classList.toggle('open', info.expanded);
+    g.classList.toggle('chain', info.chain === true);
+    g.classList.toggle('can-start', info.ready === true);
+    g.classList.toggle('critical', info.critical === true);
     for (const rect of /** @type {NodeListOf<SVGElement>} */ (g.querySelectorAll('.box, .hit'))) {
       rect.style.width = `${box.width}px`;
       rect.style.height = `${box.height}px`;
     }
     const main = /** @type {SVGElement} */ (find('.g-main'));
-    const room = box.width - 2 * TEXT_X - (info.parts ? TOOLS_WIDTH : 0);
-    main.setAttribute('aria-label', `${info.title}, ${info.meta}`);
+    const room = box.width - 2 * TEXT_X - toolsWidth(info);
+    main.setAttribute('aria-label', `${info.chain ? 'Show the steps: ' : ''}${info.title}, ${info.meta}${info.critical ? ', on the critical path' : ''}`);
     /** @type {Element} */ (main.querySelector('.name')).textContent = clip(info.title, room);
     /** @type {Element} */ (main.querySelector('.meta')).textContent = clip(info.meta, room / 0.88);
-    /** @type {Element} */ (main.querySelector('title')).textContent = `${info.title} (${id})\n${info.meta}`;
+    /** @type {Element} */ (main.querySelector('title')).textContent = [
+      info.chain ? `${info.title}: click to show the steps` : `${info.title} (${id})`, info.meta,
+      ...(info.critical ? ['On the critical path'] : []),
+      ...(info.counts ? [`Parts: ${BAR.filter((s) => info.counts?.[s]).map((s) => `${info.counts?.[s]} ${s}`).join(', ')}`] : []),
+    ].join('\n');
+    find('.g-bar')?.remove();
+    if (info.counts) main.before(this.bar(info.counts, headerWidth(info) - 2 * TEXT_X));
 
-    if (!info.parts) {
-      find('.g-toggle')?.remove();
-      find('.g-drill')?.remove();
-      return;
-    }
-    const tools = [
+    const tools = info.parts ? [
       { name: 'toggle', act: () => this.handlers.onToggle(id), icon: info.expanded ? ICONS.collapse : ICONS.expand, label: `${info.expanded ? 'Collapse' : 'Expand'} ${info.title}`, x: box.width - 2 * TOOL - 6 },
       { name: 'drill', act: () => this.handlers.onDrill(id), icon: ICONS.drill, label: `Open ${info.title}`, x: box.width - TOOL - 6 },
-    ];
+    ] : info.fold ? [
+      { name: 'fold', act: () => this.handlers.onFold(id), icon: ICONS.fold, label: `Fold these ${info.fold} steps into one block`, x: box.width - TOOL - 6 },
+    ] : [];
+    for (const name of ['toggle', 'drill', 'fold']) if (!tools.some((t) => t.name === name)) find(`.g-${name}`)?.remove();
     for (const t of tools) {
       let node = find(`.g-${t.name}`);
       if (!node) g.append(node = button(tool(t.name), t.act));
@@ -207,17 +224,29 @@ export class Drawing {
     find('.g-toggle')?.setAttribute('aria-expanded', String(info.expanded));
   }
 
-  /** @param {Route} route @param {string} title */
-  edge(route, title) {
+  /** The parts' statuses as one stacked bar. @param {Record<string, number>} counts @param {number} width */
+  bar(counts, width) {
+    const total = Object.values(counts).reduce((a, b) => a + b, 0);
+    let x = TEXT_X;
+    return svg('g', { class: 'g-bar' }, ...BAR.filter((s) => counts[s]).map((s) => {
+      const w = (width * counts[s]) / total;
+      const part = svg('rect', { x: String(x), y: String(HEADER - 6), width: String(Math.max(1, w - 1)), height: '3', 'data-status': s, 'data-count': String(counts[s]) });
+      x += w;
+      return part;
+    }));
+  }
+
+  /** @param {Route} route @param {string} title @param {boolean} critical */
+  edge(route, title, critical) {
     const { line, stub, points, label } = route;
     const d = pathOf(points);
     const kind = line.kinds.every((k) => k === 'informs') ? ' soft' : !stub && 'derived' in line && line.derived ? ' derived' : '';
     /** @type {Record<string, string>} */
     const ends = 'source' in line ? { 'data-source': line.source, 'data-target': line.target } : { 'data-node': line.node, 'data-other': line.other };
-    const g = svg('g', { class: `g-edge fresh${kind}`, ...ends },
+    const g = svg('g', { class: `g-edge fresh${kind}${critical ? ' critical' : ''}`, ...ends },
       svg('path', { class: 'wide', d }), svg('path', { class: 'stroke', d, 'marker-end': 'url(#g-arrow)' }),
       ...(label ? [svg('text', { x: String(label.x + label.width / 2), y: String(label.y + 12), 'text-anchor': 'middle' }, label.text)] : []),
-      svg('title', {}, title));
+      svg('title', {}, critical ? `${title}\nOn the critical path` : title));
     g.addEventListener('click', () => {
       for (const e of this.edgeLayer.querySelectorAll('.picked')) e.classList.remove('picked');
       g.classList.add('picked');
