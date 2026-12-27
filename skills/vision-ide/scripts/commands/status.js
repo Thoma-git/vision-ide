@@ -15,10 +15,12 @@ import { findProject, findRepoRoot } from '../lib/project.js';
 import { readAway } from '../lib/away.js';
 import { buildIndex } from '../lib/index.js';
 import { readIssues } from '../lib/issues.js';
+import { researchHint } from '../lib/patch.js';
 import { changedSince, hasContent, isPublic } from '../lib/survey.js';
 import { readAgent } from '../lib/server/agent.js';
 import { readEvents } from '../lib/server/events.js';
 import { apiRequest, liveServer } from '../lib/server/runtime.js';
+import { isExcluded } from './init.js';
 
 const SETTINGS_NOTES = {
   missing: "vision-ide's commands ask before they run here (vision-ide init --settings stops that)",
@@ -63,7 +65,8 @@ export async function run(argv) {
   if (!profile) {
     lines.push(hasContent(project.root) ? 'profile: none yet, and this project exists already: run vision-ide workflow adopt (it scans the code and fills in the map)'
       : 'profile: none yet (vision-ide workflow init sets up the profile, the vision and the first graphs)');
-  } else if (open) lines.push(`setup: ${open} of ${index.chapters.length} chapters still open (vision-ide workflow align goes on with them)`);
+    if (isPublic(project.root) && !isExcluded(project.root)) lines.push('on GitHub: PUBLIC, so a committed plan can be read by anyone: offer vision-ide init --private');
+  } else if (open) lines.push(`setup: ${open} of ${index.chapters.length} chapters still open (vision-ide workflow align goes on with them)`, ...researchHint(index).map((h) => `setup: ${h}`));
   const issues = readIssues(project.visionDir).filter((i) => i.status === 'new').length;
   if (issues) lines.push(`issues: ${issues} not in the work graph yet (vision-ide issues)`);
   const changed = changedSince(project.root, index);

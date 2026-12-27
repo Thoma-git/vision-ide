@@ -14,7 +14,8 @@ project: how good projects of this kind are built, their usual mistakes, securit
 stack, vulnerabilities published lately in its main dependencies, and the best ways to
 work with coding agents now. The aim is to raise what the user **didn't think of**. Every
 suggestion built on it cites its note. The world moves: look again at the date on the note.
-End with `vi progress --end`.
+Search at least for the kind of project, its stack's security, and working with agents; keep
+each as a note (`vi workflow research` says how). End with `vi progress --end`.
 
 Search with general terms only. Never put the project's name, private code or anything
 about the user into a search.

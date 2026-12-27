@@ -12,6 +12,7 @@ import { startServer } from '../skills/vision-ide/scripts/lib/server/app.js';
 import { makeVisionDir } from './helpers.js';
 import { AUTH, baseModel, data, toFiles, DEC, DECF } from './model.js';
 import { bearer, cli, http, openStream, post, serve, serverInfo } from './server-helpers.js';
+import { skillVersion } from '../skills/vision-ide/scripts/lib/version.js';
 
 /** @typedef {import('../skills/vision-ide/scripts/lib/server/runtime.js').ServerInfo} ServerInfo */
 
@@ -60,6 +61,11 @@ test('a server.json whose pid is not our server is never signalled, and is repla
   const info = serverInfo(visionDir);
   t.after(() => process.kill(info.pid, 'SIGKILL'));
   assert.notEqual(info.pid, process.pid);
+});
+
+test('a server started before the code last changed counts as another version', () => {
+  assert.match(skillVersion(), /^\d+\.\d+\.\d+\+[0-9a-z]+$/);
+  assert.equal(skillVersion(), skillVersion());
 });
 
 test('a running server of another version is replaced', (t) => {

@@ -165,7 +165,7 @@ export function helpText() {
     return `  ${usage}  ${c.summary}`;
   });
   return [
-    `vision-ide ${version()}`,
+    `vision-ide ${version().split('+')[0]}`,
     '',
     'Usage: node <skill-dir>/scripts/vision-ide.mjs <command> [options]',
     '',
@@ -188,7 +188,7 @@ export async function main(argv) {
     return 0;
   }
   if (name === '--version' || name === '-v') {
-    process.stdout.write(`${version()}\n`);
+    process.stdout.write(`${version().split('+')[0]}\n`);
     return 0;
   }
   const command = COMMANDS.find((c) => c.name === name);

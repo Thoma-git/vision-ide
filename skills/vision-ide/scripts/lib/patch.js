@@ -246,7 +246,7 @@ export function planPatch(visionDir, tree, patch, options = {}) {
       errors: [],
       warnings,
       preexisting,
-      hints: profileHints(was, afterIndex, options.now),
+      hints: [...profileHints(was, afterIndex, options.now), ...(ops.some((op) => isMap(op) && op.op === 'create' && op.kind === 'chapter') ? researchHint(afterIndex) : [])],
     },
     changes,
   };
@@ -290,6 +290,10 @@ function profileHints(before, after, now = new Date()) {
   const changed = dims.map((k) => `${k} ${shown(was[k])} → ${shown(is[k])}`).join(', ');
   return [`the profile changed (${changed}): check the concerns again with vision-ide workflow concern-check, moment profile-change${back.length ? `. Back for another look: ${back.join(', ')}` : ''}`];
 }
+
+/** Setup questions without research only ask what the user thought of already. @param {ProjectIndex} index @returns {string[]} */
+export const researchHint = (index) => (index.chapters.some((c) => c.data.status === 'open') && ![...index.records.values()].some((r) => r.kind === 'research') && ![...index.archived.keys()].some((id) => id.startsWith('r-'))
+  ? ['nothing is researched yet: do the look-around step of vision-ide workflow align now, and store at least one note; the questions should raise what the user did not think of'] : []);
 
 /** @param {unknown} patch @returns {PatchIssue[]} */
 function checkShape(patch) {

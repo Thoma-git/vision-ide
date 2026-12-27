@@ -87,7 +87,7 @@ export function run(argv) {
 }
 
 /** Is the whole folder kept out of git (an earlier init --private)? @param {string} root */
-const isExcluded = (root) => spawnSync('git', ['check-ignore', '-q', `${VISION_DIR}/README.md`], { cwd: root }).status === 0;
+export const isExcluded = (root) => spawnSync('git', ['check-ignore', '-q', `${VISION_DIR}/README.md`], { cwd: root }).status === 0;
 
 /**
  * Append a line to a file unless one of `same` is already a line of it.

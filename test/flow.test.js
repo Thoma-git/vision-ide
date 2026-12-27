@@ -13,6 +13,7 @@ import { buildIndex } from '../skills/vision-ide/scripts/lib/index.js';
 import { checkIssues, mergeIssues, readIssues } from '../skills/vision-ide/scripts/lib/issues.js';
 import { loadModel } from '../skills/vision-ide/scripts/lib/model.js';
 import { shippedNodeTypes } from '../skills/vision-ide/scripts/lib/node-types.js';
+import { applyPatch } from '../skills/vision-ide/scripts/lib/patch.js';
 import { findProject } from '../skills/vision-ide/scripts/lib/project.js';
 import { applyEvents } from '../skills/vision-ide/scripts/lib/server/mechanical.js';
 import { hasContent, survey } from '../skills/vision-ide/scripts/lib/survey.js';
@@ -276,4 +277,12 @@ test('init --private keeps the plan out of git; --usage wraps the status line th
   const command = JSON.parse(readFileSync(join(root, '.claude/settings.local.json'), 'utf8')).statusLine.command;
   assert.equal(spawnSync(command, { shell: true, input: '{}', encoding: 'utf8' }).stdout, 'hi\n');
   assert.match(vi('init', '--usage').stdout, /already/);
+});
+
+test('setup chapters without any research say so, on the patch and in status', async (t) => {
+  const dir = makeVisionDir(t, files());
+  const chapter = { op: 'create', kind: 'chapter', set: { id: 'money', title: 'Money', order: 9, status: 'open' } };
+  const r = await applyPatch(dir, { ops: [chapter] });
+  assert.match(r.hints.join(), /nothing is researched yet/);
+  assert.match(cli('status', '--dir', dirname(dir)).stdout, /nothing is researched yet/);
 });
