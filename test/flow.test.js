@@ -284,5 +284,9 @@ test('setup chapters without any research say so, on the patch and in status', a
   const chapter = { op: 'create', kind: 'chapter', set: { id: 'money', title: 'Money', order: 9, status: 'open' } };
   const r = await applyPatch(dir, { ops: [chapter] });
   assert.match(r.hints.join(), /nothing is researched yet/);
+  assert.doesNotMatch(r.hints.join(), /only 1 setup chapters/, 'a small map needs few');
+  const parts = ['a1', 'b1', 'c1', 'd1', 'e1'].map((id) => ({ op: 'create', kind: 'node', graph: 'system', id, set: { title: id, status: 'sketched', summary: 'A part.' } }));
+  const many = await applyPatch(dir, { ops: [...parts, { ...chapter, set: { ...chapter.set, id: 'users' } }] });
+  assert.match(many.hints.join(), /only 2 setup chapters for \d+ main parts/);
   assert.match(cli('status', '--dir', dirname(dir)).stdout, /nothing is researched yet/);
 });

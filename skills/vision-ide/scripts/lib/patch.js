@@ -246,7 +246,7 @@ export function planPatch(visionDir, tree, patch, options = {}) {
       errors: [],
       warnings,
       preexisting,
-      hints: [...profileHints(was, afterIndex, options.now), ...(ops.some((op) => isMap(op) && op.op === 'create' && op.kind === 'chapter') ? researchHint(afterIndex) : [])],
+      hints: [...profileHints(was, afterIndex, options.now), ...(ops.some((op) => isMap(op) && op.op === 'create' && op.kind === 'chapter') ? [...researchHint(afterIndex), ...chapterHint(afterIndex)] : [])],
     },
     changes,
   };
@@ -294,6 +294,13 @@ function profileHints(before, after, now = new Date()) {
 /** Setup questions without research only ask what the user thought of already. @param {ProjectIndex} index @returns {string[]} */
 export const researchHint = (index) => (index.chapters.some((c) => c.data.status === 'open') && ![...index.records.values()].some((r) => r.kind === 'research') && ![...index.archived.keys()].some((id) => id.startsWith('r-'))
   ? ['nothing is researched yet: do the look-around step of vision-ide workflow align now, and store at least one note; the questions should raise what the user did not think of'] : []);
+
+/** Few chapters on a map with many parts: most parts would never be asked about. @param {ProjectIndex} index @returns {string[]} */
+function chapterHint(index) {
+  const parts = index.roots.system.length;
+  const n = index.chapters.length;
+  return parts >= 5 && n < 7 ? [`only ${n} setup chapters for ${parts} main parts: add one for each part the user cares about, and one for the users, so that no part goes unasked`] : [];
+}
 
 /** @param {unknown} patch @returns {PatchIssue[]} */
 function checkShape(patch) {
