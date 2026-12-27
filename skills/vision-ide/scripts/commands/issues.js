@@ -6,6 +6,7 @@
  *   issues add                           a YAML list on stdin: source, key, title, url or file
  *   issues map <id…> --node <node>       they are in the work graph now
  *   issues dismiss <id…> [--why text]    they don't matter; never shown again
+ *     --from <file or source>            instead of ids: all the new ones from there
  *   issues restore <id…>                 new again
  */
 import { readFileSync } from 'node:fs';
@@ -21,7 +22,7 @@ export function run(argv) {
     args: argv, allowPositionals: true, strict: true,
     options: {
       all: { type: 'boolean', default: false }, json: { type: 'boolean', default: false }, 'no-github': { type: 'boolean', default: false },
-      node: { type: 'string' }, why: { type: 'string' }, dir: { type: 'string' },
+      node: { type: 'string' }, from: { type: 'string' }, why: { type: 'string' }, dir: { type: 'string' },
     },
   });
   /** @param {string} message */
@@ -67,6 +68,11 @@ export function run(argv) {
     case 'map':
     case 'dismiss':
     case 'restore': {
+      if (values.from) {
+        const there = readIssues(visionDir).filter((i) => i.status === 'new' && (i.file ?? i.source) === values.from).map((i) => i.id);
+        if (!there.length) return fail(`no new issues from ${values.from}`);
+        ids.push(...there);
+      }
       if (!ids.length) return fail(`${action} needs issue ids (vision-ide issues lists them)`);
       if (action === 'map' && !values.node) return fail('map needs --node <id>: the work node that covers them');
       if (action === 'map' && buildIndex(visionDir).nodes.get(String(values.node))?.graph !== 'work') return fail(`there is no work node "${values.node}"`);

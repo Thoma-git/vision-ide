@@ -8,7 +8,7 @@ chapter is settled.
 
 ## look-around
 
-Before the first round, and again before each chapter that needs it: `vi progress research`,
+Not optional, and not only for new projects. Before the first round, and again before each chapter that needs it: `vi progress research`,
 then `vi workflow research`. Look for what a senior engineer would know about *this* kind of
 project: how good projects of this kind are built, their usual mistakes, security for this
 stack, vulnerabilities published lately in its main dependencies, and the best ways to
@@ -22,6 +22,7 @@ about the user into a search.
 ## chapters
 
 One chapter per topic, written at once so the user sees the whole road (`kind: chapter`).
+Don't merge topics to be quick: a real project has about eight to fifteen chapters.
 Usual ones, in this order; leave out what doesn't apply and add what this project needs:
 
 1. **Project and profile:** what success looks like, for whom, what is out of scope.
@@ -33,7 +34,8 @@ Usual ones, in this order; leave out what doesn't apply and add what this projec
    the profile calls for.
 6. **Ways of working:** see below.
 
-`covers` names the nodes a chapter settles: your steps on them wait while it is open.
+`covers` names the nodes a chapter settles: your steps on them wait while it is open. Only
+name nodes that truly hang on its answers, and never `protect-main`: that can start at once.
 
 ```
 vi patch <<'EOF'

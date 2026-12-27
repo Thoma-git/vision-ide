@@ -222,7 +222,10 @@ export class GraphView {
     const now = steps.find((s) => !isFinished(model, s));
     const finished = steps.filter((s) => isFinished(model, s)).length;
     const status = now === undefined ? 'done' : displayStatus(model, now);
-    const turn = now === undefined ? undefined : this.leafTurn(model, now);
+    const own = now === undefined ? undefined : this.leafTurn(model, now);
+    // A review further down the chain must not hide behind a first step that is the agent's.
+    const later = own?.tone === 'agent' && own.label === 'Agent only' && steps.some((s) => s !== now && !isFinished(model, s) && hasFlow(model, s) && turnOf(model, s).human);
+    const turn = own && later ? { ...own, label: 'Agent, then you' } : own;
     const meta = [plural(steps.length, 'step'), ...(finished ? [`${finished} finished`] : []), ...(now ? [status] : []), ...this.asked(steps)].join(' · ');
     return {
       title: `${this.title(steps[0])} … ${this.title(steps[steps.length - 1])}`, status, meta, parts: 0, expanded: false, chain: true, ...(turn ? { turn } : {}),

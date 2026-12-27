@@ -122,6 +122,9 @@ test('issues: comments, TODO bullets, once each; dismissed stays away, a fixed o
   const second = checkIssues(root, visionDir, { github: false });
   assert.deepEqual([second.added.length, second.dropped], [0, 1]);
   assert.equal(readIssues(visionDir).find((i) => i.id === id)?.status, 'dismissed');
+  // All new ones from one file at once; the list groups by file.
+  assert.match(cli('issues', '--dir', root).stdout, /\n\S+ \(\d+\)\n  i-/);
+  assert.match(cli('issues', 'dismiss', '--from', 'nowhere.md', '--dir', root).stderr, /no new issues from nowhere\.md/);
   // A source that couldn't be read keeps its issues.
   const gh = mergeIssues([], [{ source: 'github', key: '1', title: 'x' }], new Set(['github'])).issues;
   assert.equal(mergeIssues(gh, [], new Set(['docs'])).issues.length, 1);

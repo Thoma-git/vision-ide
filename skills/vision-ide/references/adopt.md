@@ -32,7 +32,8 @@ and you will ask only what the code can't say.
 - For each part, read its entry point and one or two central files, not everything. On a
   large repo hand each part to a subagent that returns at most ten lines: what it does,
   its components, what it uses, what looked unfinished or risky with file and line.
-- Then its components as children where they matter (`level: component`), and the
+- Then its components as children (`level: component`), for every part that has clearly
+  separate pieces: the user wants to look inside the main parts, not only at them. And the
   `uses` / `reads-writes` edges you saw in imports or calls.
 - One patch per part, right away: the user watches it grow. All of it `inferred: true`,
   status `sketched`; a part you couldn't make out is a `fog` node.
@@ -46,7 +47,8 @@ Go deeper only later, when work touches a part.
 - Read the user's own plans (plans, roadmaps, TODO files) in full. They stay the truth:
   link them with `docs: [docs/PLAN.md#phase-2]` and don't copy them into nodes. Never
   edit them outside an "Update documentation" node, or without asking.
-- One or two `done` nodes for the large finished stretches, for context. Not the history.
+- One or two `done` nodes for the large finished stretches, for context (each with a `type`
+  and the `done_when` that was met). Not the history.
 - What is left as groups of related work, in the plans' own order and words. A group that
   will change code is a parent with a `branch` and ends in a `human-review` leaf. Leave the
   leaves `sketched`: their first step is grilling anyway.
@@ -121,9 +123,11 @@ EOF
 ```
 
 Weave them in: an issue that belongs to a node goes on that node
-(`vi issues map <id…> --node <node>`); one that needs work of its own gets a node first
+(`vi issues map <id…> --node <node>`; `--from docs/PLAN.md` instead of ids takes every
+new one from that file, so the steps of one plan become one node or group); one that needs work of its own gets a node first
 (`fix` for a bug). Many small ones become one node. Dismiss only what is plainly done or a
-template; leave what you can't judge in the Inbox for the user.
+template. Go through **all** of them (`vi issues --all`), not only the first page: at the end
+the Inbox holds only what the user has to judge.
 
 ## hand-over
 

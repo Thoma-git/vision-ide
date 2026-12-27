@@ -120,7 +120,7 @@ export class PanelView {
     return [el('p', { class: 'notice' }, mine ? 'The agent worked this out from the code. Is it right?' : `${others} of its parts are not confirmed yet.`),
       el('div', { class: 'actions' },
         ...(mine ? [this.action('Yes, this is right', () => [{ type: 'node-confirm', node: id, payload: {} }])] : []),
-        ...(others ? [this.action(`Confirm ${mine ? 'it and ' : ''}all ${others} parts inside`, () => [{ type: 'node-confirm', node: id, payload: { deep: true } }])] : []))];
+        ...(others ? [this.action(`Confirm ${mine ? 'it and ' : ''}${others === 1 ? 'the part' : `all ${others} parts`} inside`, () => [{ type: 'node-confirm', node: id, payload: { deep: true } }])] : []))];
   }
 
   /** The node's workflow, and what the user can do about it. @param {Digest} d @param {string} id @returns {HTMLElement[]} */

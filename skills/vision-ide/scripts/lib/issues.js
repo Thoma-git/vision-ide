@@ -168,14 +168,27 @@ export function markIssues(visionDir, ids, { status, node, why }) {
   return [];
 }
 
-/** @param {Issue} i */
-const place = (i) => i.url ?? (i.file ? `${i.file}:${i.line ?? 1}` : i.source);
-
-/** New issues grouped by where they are from. @param {Issue[]} issues @param {number} [max] @returns {string} */
+/**
+ * New issues, grouped by the place they are from and in its order: steps of one plan stand
+ * together, so they can be handled together (`--from <file>`).
+ * @param {Issue[]} issues @param {number} [max] @returns {string}
+ */
 export function formatIssues(issues, max = 60) {
   const fresh = issues.filter((i) => i.status === 'new');
   const lines = [`${fresh.length} new, ${issues.filter((i) => i.status === 'mapped').length} in the work graph, ${issues.filter((i) => i.status === 'dismissed').length} dismissed`];
-  for (const i of fresh.slice(0, max)) lines.push(`${i.id} [${i.source}] ${i.title}${i.detail ? ` (${i.detail})` : ''} · ${place(i)}`);
+  /** @type {Map<string, Issue[]>} */
+  const groups = new Map();
+  for (const i of fresh) groups.set(i.file ?? i.source, [...(groups.get(i.file ?? i.source) ?? []), i]);
+  let left = max;
+  for (const [from, list] of groups) {
+    if (left <= 0) break;
+    lines.push(`${from} (${list.length})`);
+    for (const i of list.sort((a, b) => (a.line ?? 0) - (b.line ?? 0)).slice(0, left)) {
+      const title = i.title.length > 140 ? `${i.title.slice(0, 139)}…` : i.title;
+      lines.push(`  ${i.id} ${title}${i.detail ? ` (${i.detail})` : ''}${i.url ? ` · ${i.url}` : i.line ? ` :${i.line}` : ''}`);
+    }
+    left -= list.length;
+  }
   if (fresh.length > max) lines.push(`… and ${fresh.length - max} more (--all lists them)`);
   return `${lines.join('\n')}\n`;
 }
