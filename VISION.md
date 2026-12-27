@@ -1287,3 +1287,34 @@ disagree, this log wins.
 | G26 | Testing: `node:test` unit tests for deterministic code; skill-creator evals (with vs without the skill) from each phase's acceptance criteria; this repo's own roadmap in `.vision-ide/` from Phase 1; the adopt check on a well-known public repo (the owner named none). | §14 |
 | G27 | **Reconciliations made while writing this up** (not asked explicitly; flag if wrong): (1) `owner` in frontmatter is the *assignee* (human or agent), while the live claim (which session) is runtime-only, reconciling G5 and G14. (2) `blocked`, `in-progress` and `review` are display states, not stored statuses. (3) The server runs detached via `serve`; the Monitor runs `listen`, a light client of the server. | §5.1, §7.1 |
 | G28 | **Declines come back when the stakes rise** (Phase 2 split, 2026-12-17): a declined suggestion's default revisit trigger is the concern's first `severity_when` entry that would make it more severe (e.g. "no e2e tests" returns at `ambition: [product, production]`). The suggestion shows it, and the user can change it or say "never". | §4.4, §4.5 |
+
+---
+
+## 19. Decision log: second grilling session, 2026-12-27
+
+The owner tried vision-ide on a large existing project and found it far from the vision:
+it asked blank-project questions, drew nothing and listed no issues. Four rounds of
+grilling settled the following. **Where this log disagrees with anything above, this log
+wins.** It replaces the order of §14's Phases 4 to 6.
+
+| # | Decision | Replaces / notes |
+|---|---|---|
+| H1 | **An existing repo is scanned first.** After the one setup question the scan starts by itself; the page shows its progress and the graphs fill in live. Only an empty repo gets the start form. | §9.1, §9.2, T1.7 |
+| H2 | **The scan is layered:** a script collects the facts (almost no tokens), then the agent reads the key files of each main part, and goes deeper only where the user opens or plans something. Later starts re-read only what changed. | §9.2 |
+| H3 | **Guesses are shown and marked "unconfirmed"**; one node, an area or the whole profile can be confirmed at once. What the agent can't tell becomes a question, never an invention. | `inferred` |
+| H4 | **The Inbox holds questions and new issues.** Issues come from GitHub, markdown checklists, code comments, the agent's findings, and any tracker the user has connected (Jira, Linear). Read-only. An issue leaves the Inbox when it is mapped to the work graph or dismissed; a dismissed one doesn't come back. A script compares at each start and on a button. | §6.1 |
+| H5 | **The setup grilling is long and has no fixed number of questions.** It runs in chapters, in rounds of about 5 to 10, can be paused and resumed, and is over when every main part and roadmap item is clear or deliberately left open. It includes the profile. Work may start on nodes whose chapter is done. | §9.1, §9.5 |
+| H6 | **Research carries the advice.** Before and during the setup grilling the agent researches current practice, architecture, security and vulnerabilities, including areas the user didn't name. Suggestions cite their sources. | §4.7 |
+| H7 | **Each work node carries a workflow.** Its type gives the template: implementation, bug fix, research, prototype, decision, agent review, human review, documentation, and the user's own. A single node may deviate. Grilling is obligatory in the shipped templates and shrinks to one confirmation when nothing is open. | G5, G17 |
+| H8 | **Failed tests loop back** to building or planning, at most 3 times, then to the user. Every loop is recorded with its reason. | G4 "rework = new node" |
+| H9 | **Whose turn it is must be obvious:** the graph shows whether a human is involved in a node at all, and whether the next step is a human's or the agent's. Two filters count both. | §6.2 |
+| H10 | **A Workflow tab** edits the templates by hand or through the chat, with a before/after view. A stage has instructions or uses an installed skill; larger ones can become skills through skill-creator. | §10 |
+| H11 | **A branch holds a group of related nodes and ends in a human review.** Never one node, one branch. | §7.3, G8 |
+| H12 | **The agent never touches main.** It pushes the group's branch and opens the PR; a human merges. Protecting main is the first item of every roadmap. A guard refuses the agent's commits, pushes and merges to main. | new |
+| H13 | **Reviews:** an agent review can run at any time, fixes small things and adds nodes for larger ones. For a human review the agent prepares a manual: every command written out, what to look at, what needs taste or judgement, only the changes worth checking. | §4.8 |
+| H14 | **Working while the user is away** starts with a switch. *Careful* stops when every path needs a human; *keep going* also works past an open review when redoing it would be cheap, never past a grilling or decision. Stop points hold in both. Sequential by default, up to 3 in parallel. | Phase 6 |
+| H15 | **Usage limits:** pause at about 95 % of the 5-hour window, keep the prompt cache warm with a tiny prompt when losing it would be expensive, continue after the reset. | new |
+| H16 | **Ways of working are part of caring** (context size, handover, cache, models, sequential or parallel), settled in the setup grilling and again when the user changes AI or setup. Each node starts with a fresh context; a small coordinating chat stays. | §8 |
+| H17 | **The user's plan documents stay the truth.** Nodes link to them; the agent reads them in full before grilling or building, and changes them only in a documentation node or after asking. | §4.7 |
+| H18 | **Answers are committed by default.** In a public repo setup says so first and offers to keep `.vision-ide/` on this computer only. | G13 |
+| H19 | A System / Light / Dark switch. | §6.2 |

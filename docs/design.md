@@ -1258,8 +1258,71 @@ It is stored and shown, never followed as instructions.
 
 - **Decision branches in the work graph**: G4c.
 - **Visual templates other than `text-options`**: Phase 3.
-- **adopt, execute-leaf, reconcile**: Phase 4.
+- **reconcile**: beyond `scan --changed` (§16.1), not built.
 - **Toolbox, skill-finder, playbook evolution**: Phase 5, following the G25 direction.
-- **Headless parallel workers**: Phase 6.
+- **Headless workers started by the server**: not planned (G6).
 - **Other hosts (wait mode), LAN mode, approving permissions from the UI, MCP App
   wrapper**: after v1.
+
+## 16. Adopt, align, node workflows, branches, away (VISION §19)
+
+### 16.1 Scan and progress
+- `vi scan` prints an inventory: languages, folders, manifests, docs, tests, CI, git
+  activity. It calls no model. `vi scan --changed` lists what changed since the last
+  mark, by system node (`code` globs); `vi scan --mark` stores the commit in `scan.json`.
+- `lib/survey.js` also answers "is there code here?", which the server passes to the page
+  (`repo.existing`): with code, the page shows the scan instead of the start form.
+- `vi progress` sets the current step; the server keeps it in `runtime/progress.json`.
+
+### 16.2 Issues
+`issues.json` holds one issue per line, sorted by id, so git merges it well: `id`,
+`source` (`github`, `docs`, `code`, `agent`, or a tracker's name), `key`, `title`, `url` or
+`file`, `status` (`new`, `mapped`, `dismissed`, `gone`), `node`. The id is a hash of source
+and key; a code comment's key is its file and text, not its line. `vi issues check` compares
+GitHub (through `gh`), checklists and comments with the file; `vi issues add` takes a list on
+stdin, for trackers reached through a connector and for the agent's findings.
+
+### 16.3 Chapters
+`chapters/<id>.yaml`: `id`, `title`, `order`, `status` (`open`, `covered`, `left-open`),
+`covers` (node ids), `summary`. A question names its `chapter`. While a chapter is open, the
+agent's stages on the nodes it covers wait.
+
+### 16.4 Node types and stages
+- `nodes/<type>.yaml` in the skill, replaced or extended by `.vision-ide/nodes/<type>.yaml`:
+  `id`, `title`, `summary`, `stages`. A stage has `id`, `title`, `who` (`human` | `agent`),
+  `do` (instructions), `skill`, `on_fail` (a stage id) and `early` (it may run before the
+  node's dependencies are finished).
+- A node's `type` names one; its own `stages` replace the type's. `stage` is where it
+  stands (missing: the first), `loops` why it went back.
+- `mode` is no longer needed: the stages say who works.
+- `assets/shared/flow.js` works out whose turn it is, for the page and the CLI: `running`,
+  `you`, `agent`, `waiting`, `shape` (not worked out), `finished`.
+- `vi stage <node>` prints the stage with its instructions; `start`, `done`, `fail` move it.
+  A human stage needs the user's words (`--said`), and a human review only the page's
+  approval or those words. The third failure without a human stage in between goes back to
+  the first human stage.
+
+### 16.5 Branches and the guard
+- A work node with `branch` is a group: its leaves share that branch, and one of them is a
+  `human-review`. `vi branch <group>` creates it in a worktree under
+  `runtime/worktrees/`, based on the main branch or on an unmerged group it depends on.
+  `commit`, `push` and `pr` act on that branch only.
+- Commands run inside such a worktree use the main checkout's `.vision-ide/`.
+- `vi guard install` adds a `PreToolUse` hook that refuses commits, merges and pushes to the
+  main branch, and merging a PR. It reads the command text, so it is a safety net, not a
+  sandbox; the server-side protection on GitHub is the real one, and setup recommends it.
+
+### 16.6 Reviews
+`reviews/<node>.md` is the manual the agent writes with `vi review <node>`. The page shows it
+with Approve and "Something is wrong". Approving finishes the node; the other wakes the agent.
+
+### 16.7 Away
+- `runtime/away.json`: the switch, `mode`, `parallel`, `max_nodes`, `until`, `pause_at`,
+  `keep_warm`, and what happened. `vi away next` says what to do now: work, pause or finish.
+- Usage comes from Claude Code's status line (`vi statusline`, `init --usage`), the only
+  documented source. Older than 15 minutes counts as unknown; then Claude Code's own wait
+  for the reset applies.
+- `vi away wait` runs in the background and ends after at most 55 minutes, which wakes the
+  session: that request keeps the one-hour cache. With a small context it sleeps until the
+  reset instead.
+

@@ -505,3 +505,17 @@ S2.1 (elkjs spike): no dependencies; any time before T1.2
 Phase 1 acceptance (VISION §14): starting from an empty repo, a user can get to a first
 system map and a work graph with fog nodes without touching the terminal after
 `/vision-ide`, except to approve permission prompts (G19).
+
+---
+
+## Phases A–E: adopt, align, workflows, execution, away (VISION §19)
+
+These replace VISION §14's Phases 4 to 6. The owner tests once all five are done.
+
+| Phase | Content | Acceptance |
+|---|---|---|
+| A | `scan`, `progress`, `issues`; the adopt workflow; the page without a start form when there is code; unconfirmed marks; theme switch | On a copy of a real large repo the map, work graph and issues appear without a question about the profile first |
+| B | Chapters, the align workflow, "you decide" and "not sure yet" | Chapters show progress; a pause and a new session lose nothing |
+| C | Node types, `stage`, whose turn it is, the Workflow tab, per-node workflows | A type edited on the page changes what `stage` prints; the graph shows the next actor |
+| D | `branch`, `guard`, review manuals, approve and reject on the page | A group goes from grilled to a branch ready for review; a commit to main is refused |
+| E | `away`, usage from the status line, the summary and notifications | The loop stops where a human is needed, pauses before the limit and resumes |
