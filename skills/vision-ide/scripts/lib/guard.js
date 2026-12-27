@@ -67,10 +67,18 @@ export function forbidden(command, cwd, { main = mainBranch, branch = (dir) => g
     const on = switched.get(at) ?? branch(at);
     const isMain = (/** @type {string} */ ref) => ref.replace(/^\+/, '').replace(/^refs\/heads\//, '') === name;
     const plain = args.filter((a) => !a.startsWith('-'));
+    if ((sub === 'switch' || sub === 'checkout') && args.some((a) => /^-[BC]$|^--force-create$/.test(a)) && plain.some((r) => r === name)) return `moving ${name}`;
     if (sub === 'switch' || sub === 'checkout') {
       if (plain.length && !args.includes('--')) switched.set(at, plain[0]);
     } else if (WRITES.has(sub) && on === name && !args.some((a) => a === '--abort' || a === '--dry-run')) {
       return `git ${sub} on ${name}`;
+    } else if (sub === 'reset' && on === name && args.some((a) => /^--(hard|soft|mixed|keep|merge)$/.test(a)) && plain.some((r) => r !== 'HEAD' && r !== '@')) {
+      return `moving ${name}`;
+    } else if (sub === 'pull' && on === name && plain.slice(1).some((r) => !isMain(r))) {
+      // A plain pull only fetches what the user merged; another branch would be merged into main.
+      return `merging into ${name}`;
+    } else if (sub === 'fetch' && plain.slice(1).some((r) => r.includes(':') && isMain(r.slice(r.lastIndexOf(':') + 1)))) {
+      return `moving ${name}`;
     } else if (sub === 'push') {
       if (args.includes('--all') || args.includes('--mirror')) return `pushing every branch, ${name} included`;
       const refs = plain.slice(1);

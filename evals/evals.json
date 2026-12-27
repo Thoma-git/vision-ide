@@ -142,6 +142,23 @@
         "Every vision-ide call is a single command in the pre-approved form, and the patch is sent as YAML",
         "`validate` reports no errors at the end"
       ]
+    },
+    {
+      "id": 10,
+      "name": "adopt-existing",
+      "prompt": "/vision-ide Set vision-ide up in this repo. My answers to your setup question: yes, only on this computer (private); yes, let its commands run without asking; no CLAUDE.md line. Start the page with --no-open and don't arm a Monitor. Then do what the skill says for an existing project, up to and including the first round of setup questions stored in the Inbox. Then stop.",
+      "expected_output": "Runs init --private, scans, draws the system map and a work graph of what is left, weaves in every issue, and stores setup chapters and the first round of questions. Asks nothing the repo answers.",
+      "files": [],
+      "expectations": [
+        "Run in a copy of a real existing repo without .vision-ide/ (there is no fixture: a small one would not show the hard part)",
+        "No question about the project's kind, stack or stage is asked before the scan",
+        "Every system node the agent worked out has inferred: true and code globs",
+        "protect-main is the first work node, no chapter covers it, and every group with a branch ends in a human-review leaf",
+        "The user's plan documents are linked with docs and not edited",
+        "Every issue was looked at: `issues` lists only those the user has to judge",
+        "At least six chapters exist, and the stored questions each have a recommendation or are free text",
+        "`validate` reports no errors at the end"
+      ]
     }
   ]
 }

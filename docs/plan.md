@@ -511,6 +511,9 @@ system map and a work graph with fog nodes without touching the terminal after
 ## Phases A–E: adopt, align, workflows, execution, away (VISION §19)
 
 These replace VISION §14's Phases 4 to 6. The owner tests once all five are done.
+**Status (2026-12-27): built.** Tried on a copy of a real repo (1,315 files): the adoption by a
+fresh session, the rest of the way to a prepared human review step by step. Not tried: a
+pull request on a real GitHub repo, a pause at the real usage limit, a tracker's connector.
 
 | Phase | Content | Acceptance |
 |---|---|---|

@@ -81,7 +81,20 @@ Follow `vi workflow grill`, with these differences:
 
 When a chapter's questions are answered, write one patch: the chapter's `summary` (what was
 agreed, in the user's sense, short) and `status: covered`; the nodes it changes, without
-`inferred`; new nodes for what came up. Then the next chapter. What the user leaves open on
-purpose is `left-open`; when they end the setup, all the rest is.
+`inferred`; new nodes for what came up. Then the next chapter.
+
+```
+vi patch <<'EOF'
+ops:
+  - op: update
+    kind: chapter
+    id: exports
+    set:
+      status: covered
+      summary: CSV first, for bookkeepers. PDF only when someone asks for it.
+EOF
+```
+
+What the user leaves open on purpose is `left-open`; when they end the setup, all the rest is.
 
 After the last one, say what is ready to start and how much you could do alone now.

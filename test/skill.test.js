@@ -101,7 +101,7 @@ test("the workflows' example patches apply after the data model's, and the answe
   const visionDir = makeVisionDir(t, { 'README.md': '# x\n' });
   const examples = ['data-model.md', 'init.md', 'grill.md', 'concern-check.md', 'BILLING', 'expand-node.md', 'adopt.md', 'align.md']
     .flatMap((f) => (f === 'BILLING' ? [[f, BILLING]] : [...references[f].matchAll(/vi patch <<'EOF'\n([\s\S]*?)\nEOF/g)].map((m) => [f, m[1]])));
-  assert.equal(examples.length, 8);
+  assert.equal(examples.length, 9);
   for (const [file, yaml] of examples) {
     const result = await applyPatch(visionDir, parseYamlMap(yaml));
     assert.ok(result.ok, `${file}: ${JSON.stringify(result.errors)}`);

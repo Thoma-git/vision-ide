@@ -155,7 +155,7 @@ button.plain { border: 1px solid var(--line); border-radius: 8px; padding: 5px 1
 .project { overflow: auto; min-width: 0; padding: 8px 20px 20px; border-right: 1px solid var(--line); }
 .project > * { max-width: 44rem; }
 .project h3 { margin: 18px 0 6px; font-size: 17px; }
-.project a { color: var(--accent); }
+.project a, .workflows a, .banner a, #banner-away a { color: var(--accent); }
 .start textarea { width: 100%; resize: vertical; font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
 .pick { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0 0; padding: 0; border: 0; min-width: 0; }
 .pick legend { padding: 0; margin-bottom: 6px; font-weight: 600; }

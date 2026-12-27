@@ -598,7 +598,8 @@ class PatchState {
     if (node) return { item: node, schema: NODE, key: node.id, locked: PROTECTED.node };
     const record = this.index.records.get(op.id);
     if (record) return { item: record, schema: SCHEMAS[record.kind], key: record.id, locked: PROTECTED.record };
-    throw new OpError('not-found', `there is no node or record "${op.id}"`);
+    const other = Object.entries(YAML_KINDS).find(([, k]) => this.index[k.list].some((d) => d.data?.id === op.id))?.[0];
+    throw new OpError('not-found', `there is no node or record "${op.id}"${other ? `; it is a ${other}: add "kind": "${other}"` : ''}`);
   }
 
   // ---- move ---------------------------------------------------------------------------

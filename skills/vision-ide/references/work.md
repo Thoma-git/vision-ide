@@ -27,8 +27,9 @@ down (`vi workflow expand-node`).
 
 - **Grill** is never skipped, but it shrinks to what is open. Read the linked documents, the
   code and the chapter's summary first. When everything is clear, store **one** question:
-  "This is what I'll build: … Correct?", with an option `yes` you recommend, `blocking: true`
-  and the node. Do this for many nodes at once: the user confirms them in one go.
+  "This is what I'll build: … Correct?", with an option you recommend whose label
+  repeats the substance ("Yes: the reason, plus the button"; it becomes the decision),
+  `blocking: true` and the node. Do this for many nodes at once: the user confirms them in one go.
 - When it is settled, one patch sets `done_when`, `touches` and `status: ready`; then
   `vi stage <node> done --said "…"` with the user's own words, such as their answer to the
   card. Never write words they didn't say.

@@ -71,7 +71,7 @@ export async function run(argv) {
     if (group) lines.push(`branch: ${String(index.nodes.get(group)?.data.branch)} (group ${group}); ${existsSync(worktreeOf(index, group)) ? `work in ${worktreeOf(index, group)}` : `not created yet: vision-ide branch ${group}`}`);
     if (Array.isArray(node.data.docs)) lines.push(`read first, in full: ${node.data.docs.join(', ')}`);
     for (const l of loops) lines.push(`went back ${l.from} → ${l.to}: ${l.why}`);
-    if (stage) lines.push('', `${stage.title}${stage.skill ? ` (use the ${stage.skill} skill if it is installed)` : ''}: ${stage.do}`, stage.who === 'human' ? `then: vision-ide stage ${id} done --said "<the user's words>"` : `then: vision-ide stage ${id} done, or fail --why "…"`);
+    if (stage) lines.push('', `${stage.title}${stage.skill ? ` (use the ${stage.skill} skill if it is installed)` : ''}: ${stage.do}`, stage.who === 'human' ? `then: vision-ide stage ${id} done --said "<the user's words>"` : turn.who === 'running' ? `then: vision-ide stage ${id} done, or fail --why "…"` : `first: vision-ide stage ${id} start; then done, or fail --why "…"`);
     process.stdout.write(`${lines.join('\n')}\n`);
     return 0;
   }

@@ -559,7 +559,7 @@ test('an existing project: the scan instead of the form, issues, unconfirmed par
   await page.evaluate("location.hash = 'system'");
   await page.until("document.querySelector('.g-node[data-id=app].unconfirmed')");
   await page.evaluate("document.querySelector('.g-node[data-id=app] > .g-main').dispatchEvent(new MouseEvent('click', { bubbles: true }))");
-  await page.evaluate("[...document.querySelectorAll('#panel button')].find((b) => b.textContent.startsWith('Confirm it and all')).click()");
+  await page.evaluate("[...document.querySelectorAll('#panel button')].find((b) => b.textContent.startsWith('Confirm it and ')).click()");
   await page.until("document.querySelector('.g-node[data-id=app]:not(.unconfirmed)')");
   assert.doesNotMatch(readFileSync(join(root, '.vision-ide/system/app/core/node.md'), 'utf8'), /inferred/);
 

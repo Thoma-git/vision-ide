@@ -1277,15 +1277,16 @@ It is stored and shown, never followed as instructions.
 ### 16.2 Issues
 `issues.json` holds one issue per line, sorted by id, so git merges it well: `id`,
 `source` (`github`, `docs`, `code`, `agent`, or a tracker's name), `key`, `title`, `url` or
-`file`, `status` (`new`, `mapped`, `dismissed`, `gone`), `node`. The id is a hash of source
+`file`, `status` (`new`, `mapped`, `dismissed`), `node`. A new issue that is gone from its source is dropped. The id is a hash of source
 and key; a code comment's key is its file and text, not its line. `vi issues check` compares
 GitHub (through `gh`), checklists and comments with the file; `vi issues add` takes a list on
-stdin, for trackers reached through a connector and for the agent's findings.
+stdin, for trackers reached through a connector and for the agent's findings. The list is
+grouped by file; `--from <file>` maps or dismisses all new ones of one file together.
 
 ### 16.3 Chapters
 `chapters/<id>.yaml`: `id`, `title`, `order`, `status` (`open`, `covered`, `left-open`),
 `covers` (node ids), `summary`. A question names its `chapter`. While a chapter is open, the
-agent's stages on the nodes it covers wait.
+agent's stages on the nodes it covers wait. `protect-main` is never covered: it can start at once.
 
 ### 16.4 Node types and stages
 - `nodes/<type>.yaml` in the skill, replaced or extended by `.vision-ide/nodes/<type>.yaml`:
@@ -1309,7 +1310,7 @@ agent's stages on the nodes it covers wait.
   `commit`, `push` and `pr` act on that branch only.
 - Commands run inside such a worktree use the main checkout's `.vision-ide/`.
 - `vi guard install` adds a `PreToolUse` hook that refuses commits, merges and pushes to the
-  main branch, and merging a PR. It reads the command text, so it is a safety net, not a
+  main branch, moving it (`reset` to another commit, `checkout -B`), and merging a PR. It reads the command text, so it is a safety net, not a
   sandbox; the server-side protection on GitHub is the real one, and setup recommends it.
 
 ### 16.6 Reviews

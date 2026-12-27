@@ -19,8 +19,15 @@ export const clock = (at) => {
 /** What the agent is doing, in one line. @param {Away} away */
 export function awayLine(away) {
   const done = away.log.filter((e) => e.what === 'finished').length;
+  const moved = movedOn(away).length;
   if (away.on) return away.paused_until ? `Paused until ${clock(away.paused_until)}: the usage limit is nearly reached.` : `The agent works on its own. Finished so far: ${done}.`;
-  return away.ended && away.log.length ? `While you were away: ${plural(done, 'node')} finished. It stopped because ${away.reason}.` : '';
+  return away.ended && away.log.length ? `While you were away: ${plural(done, 'node')} finished${moved ? `, ${moved} more moved on` : ''}. It stopped because ${away.reason}.` : '';
+}
+
+/** The last step of each node that went further without finishing, such as a review now ready. @param {Digest['setup']['away']} away */
+function movedOn(away) {
+  const finished = new Set(away.log.filter((e) => e.what === 'finished').map((e) => e.node));
+  return [...new Map(away.log.filter((e) => e.what === 'stage' && !finished.has(e.node)).map((e) => [e.node, e])).values()];
 }
 
 export class AwayView {
@@ -124,7 +131,7 @@ export class AwayView {
     return [
       el('h3', {}, away.on ? 'So far' : 'While you were away'),
       ...(away.on ? [] : [el('p', {}, `It stopped${away.ended ? ` at ${clock(away.ended)}` : ''} because ${away.reason}.`)]),
-      ...part('Finished', of('finished')), ...part('Went back a step', of('failed')), ...part('Left for you on purpose', of('skipped')),
+      ...part('Finished', of('finished')), ...part('Moved on', movedOn(away).map((e) => el('li', {}, node(e.node, e.title), e.note ? `: ${e.note}` : ''))), ...part('Went back a step', of('failed')), ...part('Left for you on purpose', of('skipped')),
       ...(away.on ? [] : part('Waiting for you now', [...d.turns.you].map((id) => el('li', {}, node(id, String(d.nodes.get(id)?.data.title ?? id)))))),
     ];
   }
