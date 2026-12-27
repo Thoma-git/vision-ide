@@ -1,0 +1,24 @@
+id: fix
+title: Bug fix
+summary: Reproduce a bug, agree on the right behaviour, fix it and keep it fixed.
+stages:
+  - id: reproduce
+    title: Reproduce
+    who: agent
+    early: true
+    do: Find the cause without changing the code, and write the steps, the expected and the actual behaviour into the node's body. If it can't be reproduced, say what you tried and what you need to know.
+  - id: grill
+    title: Grill
+    who: human
+    early: true
+    skill: grilling
+    do: Show the cause and confirm the right behaviour and how far the fix should go. One confirmation is enough when both are obvious. Then set done_when, touches and status ready.
+  - id: fix
+    title: Fix
+    who: agent
+    do: Write a test that fails because of the bug, then make the smallest change that removes the cause rather than the symptom.
+  - id: test
+    title: Test
+    who: agent
+    on_fail: fix
+    do: Run the new test, every check in done_when and the project's own tests, and follow the steps to reproduce once more.

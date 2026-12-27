@@ -1,0 +1,19 @@
+id: prototype
+title: Prototype
+summary: Build something rough to learn from, then try it with the user.
+stages:
+  - id: grill
+    title: Grill
+    who: human
+    early: true
+    skill: grilling
+    do: Agree on what the prototype should answer and what it may leave out. Then set done_when and status ready.
+  - id: build
+    title: Build
+    who: agent
+    do: Build the quickest version that answers the question. Leave out everything else, and write down how to start it.
+  - id: try
+    title: Try it
+    who: human
+    on_fail: build
+    do: Give the user the exact commands to start it and what to look at, then record what they learned as a decision.

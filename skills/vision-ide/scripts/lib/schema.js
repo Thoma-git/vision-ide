@@ -40,7 +40,9 @@ import { NODE_STATUSES, TERMINAL_STATUSES } from '../../assets/shared/graph.js';
 
 export const GRAPHS = /** @type {const} */ (['system', 'work']);
 export { NODE_STATUSES, TERMINAL_STATUSES };
-export const WORK_TYPES = /** @type {const} */ (['research', 'prototype', 'decide', 'task']);
+/** Who does a stage of a node's workflow (design §16.4). */
+export const ACTORS = /** @type {const} */ (['human', 'agent']);
+export const CHAPTER_STATUSES = /** @type {const} */ (['open', 'covered', 'left-open']);
 export const MODES = /** @type {const} */ (['afk', 'hitl']);
 export const SYSTEM_EDGE_KINDS = /** @type {const} */ (['uses', 'reads-writes', 'emits', 'deploys-to']);
 export const WORK_EDGE_KINDS = /** @type {const} */ (['depends-on', 'informs']);
@@ -103,6 +105,21 @@ const EDGE = flowMap({
   kind: oneOf([...SYSTEM_EDGE_KINDS, ...WORK_EDGE_KINDS], { required: true }),
 });
 
+/** One stage of a node's workflow (design §16.4). @type {FieldSpec} */
+const STAGE = {
+  type: 'map',
+  style: 'block',
+  fields: {
+    id: str({ required: true, format: 'slug' }),
+    title: str({ required: true, maxLength: 24 }),
+    who: oneOf(ACTORS, { required: true }),
+    early: bool,
+    skill: str({ maxLength: 80 }),
+    on_fail: str({ maxLength: 48 }),
+    do: str({ required: true, maxLength: 1200 }),
+  },
+};
+
 /** A done_when entry: a sentence, or a runnable check `{cmd: "..."}`. */
 /** @type {FieldSpec} */
 const DONE_WHEN_ITEM = {
@@ -121,7 +138,14 @@ export const NODE = Object.freeze({
     graph: oneOf(GRAPHS, { required: true }),
     status: oneOf(NODE_STATUSES, { required: true }),
     summary: str({ maxLength: 280 }),
-    type: oneOf(WORK_TYPES, { graph: 'work' }),
+    type: str({ graph: 'work', format: 'slug' }), // a node type: lib/node-types.js
+    stage: str({ graph: 'work', maxLength: 48 }),
+    stages: blockList(STAGE, { graph: 'work', maxItems: 12 }),
+    loops: blockList(flowMap({ from: str({ required: true }), to: str({ required: true }), why: str({ required: true, maxLength: 300 }), at: datetime }), { graph: 'work' }),
+    branch: str({ graph: 'work', maxLength: 100 }),
+    pr: str({ graph: 'work', maxLength: 300 }),
+    stop: /** @type {FieldSpec} */ ({ ...bool, graph: 'work' }),
+    docs: flowList({ of: str({ maxLength: 300 }) }),
     mode: oneOf(MODES, { graph: 'work' }),
     tags: flowList(),
     edges: blockList(EDGE),
@@ -185,6 +209,8 @@ export const QUESTION = Object.freeze({
     created: { ...datetime, required: true },
     source: str(),
     round: { ...int, min: 1 },
+    chapter: str({ format: 'slug' }),
+    deferred: bool,
     importance: oneOf(IMPORTANCE),
     blocking: bool,
     deps: flowList({ of: str({ format: 'question-id' }) }),
@@ -242,6 +268,8 @@ export const PROFILE = Object.freeze({
     stack: flowList(),
     taste: blockList(str()),
     constraints: blockList(str()),
+    // fields the agent worked out and the user hasn't confirmed yet
+    inferred: flowList(),
   }),
 });
 
@@ -266,6 +294,34 @@ export const WORKFLOW = Object.freeze({
       }),
       { required: true },
     ),
+  }),
+});
+
+// ---- node types and setup chapters (design §16.3, §16.4) ----------------------------------
+
+/** @type {RecordSchema} */
+export const NODE_TYPE = Object.freeze({
+  kind: 'node-type',
+  container: 'yaml',
+  fields: Object.freeze({
+    id: str({ required: true, format: 'node-id' }),
+    title: str({ required: true, maxLength: 40 }),
+    summary: str({ required: true, maxLength: 200 }),
+    stages: blockList(STAGE, { required: true, maxItems: 12 }),
+  }),
+});
+
+/** @type {RecordSchema} */
+export const CHAPTER = Object.freeze({
+  kind: 'chapter',
+  container: 'yaml',
+  fields: Object.freeze({
+    id: str({ required: true, format: 'node-id' }),
+    title: str({ required: true, maxLength: 80 }),
+    order: { ...int, min: 0 },
+    status: oneOf(CHAPTER_STATUSES, { required: true }),
+    covers: flowList({ of: str({ format: 'node-id' }) }),
+    summary: str({ maxLength: 1500 }),
   }),
 });
 
@@ -342,4 +398,4 @@ export const CONCERN = Object.freeze({
 });
 
 /** All schemas by kind. */
-export const SCHEMAS = Object.freeze({ node: NODE, decision: DECISION, question: QUESTION, research: RESEARCH, profile: PROFILE, workflow: WORKFLOW, concern: CONCERN });
+export const SCHEMAS = Object.freeze({ node: NODE, decision: DECISION, question: QUESTION, research: RESEARCH, profile: PROFILE, workflow: WORKFLOW, concern: CONCERN, 'node-type': NODE_TYPE, chapter: CHAPTER });

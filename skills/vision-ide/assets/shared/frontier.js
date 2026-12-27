@@ -2,7 +2,7 @@
 /**
  * What can start now, and what decides how long the rest takes (design §4.5).
  */
-import { isLeaf, leavesUnder, lineage, storedStatus } from './graph.js';
+import { CHECK_TYPES, CODE_TYPES, isLeaf, leavesUnder, lineage, storedStatus } from './graph.js';
 import { blockers, isFinished } from './rollup.js';
 
 /** @typedef {import('./graph.js').Model} Model */
@@ -41,19 +41,10 @@ export function obstacles(model, id) {
   for (const a of lineage(model, id).slice(1)) if (storedStatus(model, a) === 'fog') out.push({ kind: 'fog', on: a });
   if (status !== 'ready') out.push({ kind: 'status', status });
   else {
-    if (!filled(data.done_when)) out.push({ kind: 'missing', field: 'done_when' });
-    if (data.type === 'task' && !filled(data.touches)) out.push({ kind: 'missing', field: 'touches' });
+    if (!filled(data.done_when) && !CHECK_TYPES.has(String(data.type))) out.push({ kind: 'missing', field: 'done_when' });
+    if (CODE_TYPES.has(String(data.type)) && !filled(data.touches)) out.push({ kind: 'missing', field: 'touches' });
   }
   return out;
-}
-
-/**
- * The ready frontier: the work leaves that can start now, in stored order.
- * @param {Model} model
- * @returns {string[]}
- */
-export function readyFrontier(model) {
-  return unfinishedLeaves(model).filter((id) => obstacles(model, id).length === 0);
 }
 
 /**

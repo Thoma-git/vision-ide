@@ -1,15 +1,19 @@
 // @ts-check
 /**
  * The node panel (VISION §6.1; design §10): everything the files say about the selected
- * node, with a button for each node it mentions. Read-only: changes go through the chat.
+ * node, with a button for each node it mentions. For work it leads with the node's own
+ * workflow (design §16.4): where it stands, whose turn it is, why it went back, and the
+ * review manual with its two answers (§16.6).
  */
 import { obstacles } from '../../shared/frontier.js';
+import { groupOf, hasFlow, turnOf } from '../../shared/flow.js';
 import { isLeaf } from '../../shared/graph.js';
 import { linkedNodes } from '../../shared/links.js';
 import { blockers, displayStatus, isFinished } from '../../shared/rollup.js';
 import { titleOf, words } from '../digest.js';
 import { el } from '../dom.js';
 import { renderMarkdown } from '../markdown.js';
+import { flow } from './workflows.js';
 
 /** @typedef {import('../digest.js').Digest} Digest */
 /** @typedef {import('../digest.js').StateRecord} StateRecord */
@@ -24,8 +28,11 @@ const section = (title, items) => (items.length ? [el('section', {}, el('h4', {}
 const markdown = (body) => (body.trim() ? [el('div', { class: 'md' }, renderMarkdown(body))] : []);
 
 export class PanelView {
-  /** @param {HTMLElement} box @param {{ onOpen: (id: string) => void, onAnswer: (question: string) => void, onClose: () => void }} options */
-  constructor(box, { onOpen, onAnswer, onClose }) {
+  /** @param {HTMLElement} box @param {{ onOpen: (id: string) => void, onAnswer: (question: string) => void, onClose: () => void, send: (events: any[]) => Promise<void> }} options */
+  constructor(box, { onOpen, onAnswer, onClose, send }) {
+    this.post = send;
+    /** What is typed about a review, by node: a change of the files must not lose it. @type {Map<string, string>} */
+    this.drafts = new Map();
     this.box = box;
     this.onOpen = onOpen;
     this.onAnswer = onAnswer;
@@ -46,19 +53,21 @@ export class PanelView {
     // The same node after a change of the files: keep the place and what was opened.
     const same = this.shown === n.id;
     const top = same ? this.box.scrollTop : 0;
+    const typing = same && document.activeElement instanceof HTMLTextAreaElement && this.box.contains(document.activeElement) ? document.activeElement.selectionStart : null;
     const opened = new Set(same ? [...this.box.querySelectorAll('details[open]')].map((x) => x.getAttribute('data-id')) : []);
     this.shown = n.id;
 
     const close = el('button', { type: 'button', class: 'link', 'aria-label': 'Close the panel' }, '✕');
     close.addEventListener('click', this.onClose);
     const { data } = n;
-    const facts = [displayStatus(d.model, n.id), data.type, data.mode, data.level, data.owner && `owner: ${data.owner}`, data.inferred && 'inferred, not confirmed yet'].filter(Boolean).map(String);
-    if (d.ready.has(n.id)) facts.push('can start now');
+    const facts = [displayStatus(d.model, n.id), n.graph === 'work' ? d.setup.nodeTypes[data.type]?.title ?? data.type : null, data.level, data.owner && `owner: ${data.owner}`, data.stop && 'stop point while you are away'].filter(Boolean).map(String);
     if (d.criticalPath.includes(n.id)) facts.push('on the critical path');
     this.box.replaceChildren(
       el('header', {}, el('h3', {}, String(data.title ?? n.id)), el('code', {}, n.id), close),
       el('p', { class: 'facts' }, facts.join(' · ')),
       ...(data.summary ? [el('p', {}, String(data.summary))] : []),
+      ...this.unconfirmed(d, n.id),
+      ...this.workflow(d, n.id),
       ...section('Waiting for', this.waiting(d, n.id)),
       ...section('Done when', list(data.done_when).map((w) => (typeof w === 'string' ? w : el('code', {}, String(w?.cmd ?? ''))))),
       ...markdown(n.body ?? ''),
@@ -67,10 +76,99 @@ export class PanelView {
       ...section('Parts', n.children.map((c) => el('span', {}, this.link(d, c), ` ${displayStatus(d.model, c)}`))),
       ...this.records(d, n.id),
       ...section('Concerns', this.concerns(d, n.id)),
+      ...section('Documents it follows', list(data.docs).map((c) => el('code', {}, String(c)))),
       ...section('Code', list(data.code).map((c) => el('code', {}, String(c)))),
     );
     for (const x of this.box.querySelectorAll('details')) if (opened.has(x.getAttribute('data-id'))) x.open = true;
+    this.box.classList.toggle('reviewing', this.box.querySelector('.review') !== null);
+    if (typing !== null) {
+      const area = this.box.querySelector('textarea');
+      area?.focus();
+      area?.setSelectionRange(typing, typing);
+    }
     this.box.scrollTop = top;
+  }
+
+  /** A button that sends events, says what happened and shows a refusal. @param {string} text @param {() => any[] | null} events @param {string} [done] @param {string} [className] */
+  action(text, events, done = 'Done', className = 'plain') {
+    const b = /** @type {HTMLButtonElement} */ (el('button', { type: 'button', class: className }, text));
+    b.addEventListener('click', async () => {
+      const list = events();
+      if (!list) return;
+      b.disabled = true;
+      const error = this.box.querySelector('.panel-error');
+      if (error) error.textContent = '';
+      try {
+        await this.post(list);
+        b.textContent = done;
+      } catch (err) {
+        b.disabled = false;
+        const now = this.box.querySelector('.panel-error');
+        if (now) now.textContent = err instanceof Error ? err.message : String(err);
+      }
+    });
+    return b;
+  }
+
+  /** @param {Digest} d @param {string} id @returns {HTMLElement[]} */
+  unconfirmed(d, id) {
+    /** @param {string} n @returns {number} */
+    const inside = (n) => (d.nodes.get(n)?.children ?? []).reduce((sum, c) => sum + (d.nodes.get(c)?.data.inferred === true ? 1 : 0) + inside(c), 0);
+    const mine = d.nodes.get(id)?.data.inferred === true;
+    const others = inside(id);
+    if (!mine && !others) return [];
+    return [el('p', { class: 'notice' }, mine ? 'The agent worked this out from the code. Is it right?' : `${others} of its parts are not confirmed yet.`),
+      el('div', { class: 'actions' },
+        ...(mine ? [this.action('Yes, this is right', () => [{ type: 'node-confirm', node: id, payload: {} }])] : []),
+        ...(others ? [this.action(`Confirm ${mine ? 'it and ' : ''}all ${others} parts inside`, () => [{ type: 'node-confirm', node: id, payload: { deep: true } }])] : []))];
+  }
+
+  /** The node's workflow, and what the user can do about it. @param {Digest} d @param {string} id @returns {HTMLElement[]} */
+  workflow(d, id) {
+    const n = d.nodes.get(id);
+    if (n?.graph !== 'work') return [];
+    const error = el('p', { class: 'error panel-error', role: 'alert' });
+    const grill = this.action('Grill me on this', () => [{ type: 'grill', node: id, payload: {} }], 'Asked: the questions come to the Inbox');
+    const group = groupOf(d.model, id);
+    const branch = group === null ? [] : [el('p', { class: 'muted' }, 'Branch ', el('code', {}, String(d.nodes.get(group)?.data.branch)), ...(group === id ? [] : [' of ', this.link(d, group)]),
+      ...(/^https:\/\//.test(String(d.nodes.get(group)?.data.pr)) ? [' · ', el('a', { href: String(d.nodes.get(group)?.data.pr), target: '_blank', rel: 'noopener noreferrer' }, 'pull request')] : []))];
+    if (isFinished(d.model, id)) return [...(hasFlow(d.model, id) ? [flow(turnOf(d.model, id).stages, 99)] : []), ...branch];
+    if (!hasFlow(d.model, id)) return [...branch, el('div', { class: 'actions' }, grill), error];
+    const t = turnOf(d.model, id);
+    const stage = t.stages[t.at];
+    const names = new Map(t.stages.map((s) => [s.id, s.title]));
+    const chapter = d.setup.chapters.find((c) => c.id === t.why);
+    const stop = n.data.stop === true;
+    const edit = el('a', { href: `#workflows/${id}` }, 'Change its workflow');
+    return [
+      el('p', { class: 'turn-line', 'data-turn': t.who }, `${t.label}${stage ? `: ${stage.title}` : ''}${chapter ? ` (${chapter.title})` : ''}`),
+      flow(t.stages, t.at),
+      ...(stage && t.who !== 'shape' ? [el('details', { 'data-id': 'stage' }, el('summary', {}, `What happens in ${stage.title}`), el('p', {}, stage.do))] : []),
+      ...section('Went back', list(n.data.loops).map((l) => `${names.get(l.from) ?? l.from} → ${names.get(l.to) ?? l.to}: ${l.why}`)),
+      ...branch,
+      ...this.review(d, id, t),
+      el('div', { class: 'actions' }, ...(n.data.type === 'human-review' ? [] : [grill]),
+        this.action(stop ? 'No longer a stop point' : 'Make it a stop point', () => [{ type: 'node-stop', node: id, payload: { stop: !stop } }]), edit),
+      error,
+    ];
+  }
+
+  /** The manual for a human review, with its two answers. @param {Digest} d @param {string} id @param {import('../../shared/flow.js').Turn} t @returns {HTMLElement[]} */
+  review(d, id, t) {
+    const manual = d.setup.reviews[id];
+    if (d.nodes.get(id)?.data.type !== 'human-review' || manual === undefined) return [];
+    const open = t.who === 'you' && t.stages[t.at]?.who === 'human';
+    const why = /** @type {HTMLTextAreaElement} */ (el('textarea', { rows: '3', 'aria-label': 'What is wrong', placeholder: 'What is wrong? One line is enough; the agent asks if it needs more.' }));
+    why.value = this.drafts.get(id) ?? '';
+    why.addEventListener('input', () => this.drafts.set(id, why.value));
+    return [el('div', { class: 'review' }, el('div', { class: 'md' }, renderMarkdown(manual)),
+      ...(open ? [why, el('div', { class: 'actions' },
+        this.action('Approve', () => [{ type: 'review-approve', node: id, payload: {} }], 'Approved', 'main'),
+        this.action('Something is wrong', () => {
+          if (why.value.trim()) return [{ type: 'review-reject', node: id, payload: { why: why.value.trim() } }];
+          why.focus();
+          return null;
+        }, 'Sent to the agent')), el('p', { class: 'muted' }, 'Approving finishes the review. Merging into the main branch stays yours: the manual says how.')] : []))];
   }
 
   /** @param {Digest} d @param {string} id */

@@ -23,7 +23,7 @@ import { skillVersion } from './lib/version.js';
 /** @type {readonly Command[]} */
 export const COMMANDS = Object.freeze([
   {
-    name: 'init', args: '[--settings] [--claude-md] [--dir path]', summary: 'create .vision-ide/ in this repo; add the .gitignore/.gitattributes lines', task: 'T0.10',
+    name: 'init', args: '[--private] [--settings] [--usage] [--claude-md] [--dir path]', summary: 'create .vision-ide/ in this repo; add the .gitignore/.gitattributes lines', task: 'T0.10',
     run: async (argv) => (await import('./commands/init.js')).run(argv),
   },
   {
@@ -113,6 +113,42 @@ export const COMMANDS = Object.freeze([
   {
     name: 'render-context', args: '<node-id> [--dir path]', summary: 'everything an agent needs to work on one node, in fixed sections', task: 'T2.8',
     run: async (argv) => (await import('./commands/render-context.js')).run(argv),
+  },
+  {
+    name: 'scan', args: '[--changed | --mark] [--json] [--dir path]', summary: "facts about an existing repo, without a model; what changed since the last look", task: 'Phase A',
+    run: async (argv) => (await import('./commands/scan.js')).run(argv),
+  },
+  {
+    name: 'progress', args: '<phase> [step] [--at n] [--of n] | --end', summary: "show on the page what a long job is doing now", task: 'Phase A',
+    run: async (argv) => (await import('./commands/progress.js')).run(argv),
+  },
+  {
+    name: 'issues', args: '[check | add | map | dismiss | restore] [ids] [--node id]', summary: "issues waiting to be woven into the work graph; compare the sources", task: 'Phase A',
+    run: async (argv) => (await import('./commands/issues.js')).run(argv),
+  },
+  {
+    name: 'stage', args: '<node-id> [start | done | fail | release] [--said s] [--why s] [--to stage]', summary: "where a node stands in its workflow, what to do there, and moving it on", task: 'Phase C',
+    run: async (argv) => (await import('./commands/stage.js')).run(argv),
+  },
+  {
+    name: 'branch', args: '<group-id> [status | commit | push | pr | close] [-m msg]', summary: "a group's branch in a worktree of its own; never the main branch", task: 'Phase D',
+    run: async (argv) => (await import('./commands/branch.js')).run(argv),
+  },
+  {
+    name: 'guard', args: '[install | remove]', summary: "keep the agent off the main branch; what protects it now", task: 'Phase D',
+    run: async (argv) => (await import('./commands/guard.js')).run(argv),
+  },
+  {
+    name: 'review', args: '<node-id> [--dir path]', summary: "store the manual for a human review (markdown on stdin)", task: 'Phase D',
+    run: async (argv) => (await import('./commands/review.js')).run(argv),
+  },
+  {
+    name: 'away', args: '[start | next | wait | skip | finish]', summary: "work while the user is away: what to do now, pausing at the limit", task: 'Phase E',
+    run: async (argv) => (await import('./commands/away.js')).run(argv),
+  },
+  {
+    name: 'statusline', args: '[--then command]', summary: "Claude Code's status line: keeps how much of the limit is used", task: 'Phase E',
+    run: async (argv) => (await import('./commands/statusline.js')).run(argv),
   },
 ]);
 

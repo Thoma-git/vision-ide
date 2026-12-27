@@ -4,6 +4,7 @@
  * large to draw. Every node is a button, and the arrow keys work too: up and down move,
  * right opens or goes in, left closes or goes out.
  */
+import { hasFlow, turnOf } from '../../shared/flow.js';
 import { displayStatus } from '../../shared/rollup.js';
 import { plural } from '../digest.js';
 import { el } from '../dom.js';
@@ -56,6 +57,7 @@ export class OutlineView {
       const status = displayStatus(d.model, id);
       const questions = d.questions.get(id);
       const open = !this.closed.has(id);
+      const turn = hasFlow(d.model, id) ? turnOf(d.model, id) : null;
       return [el('li', { 'data-id': id },
         n.children.length
           ? el('button', { type: 'button', class: 'twist', 'aria-expanded': String(open), 'aria-label': `Parts of ${title}` }, open ? '▾' : '▸')
@@ -65,7 +67,8 @@ export class OutlineView {
           el('span', { class: 'status', 'data-status': status }, status),
           el('span', { class: 'id' }, id),
           ...(questions ? [el('span', { class: 'count' }, `${questions} open question${questions > 1 ? 's' : ''}`)] : []),
-          ...(d.ready.has(id) ? [el('span', { class: 'mark-ready' }, 'can start now')] : []),
+          ...(n.data.inferred === true ? [el('span', { class: 'mark-unconfirmed' }, 'unconfirmed')] : []),
+          ...(turn && (turn.who === 'you' || turn.who === 'agent' || turn.who === 'running') ? [el('span', { class: turn.who === 'you' ? 'mark-you' : 'mark-agent' }, turn.label)] : []),
           ...(critical.has(id) ? [el('span', { class: 'mark-critical' }, 'critical path')] : []),
           ...(!open ? [el('span', { class: 'id' }, plural(n.children.length, 'part'))] : [])),
         ...(n.children.length && open ? [list(n.children)] : []))];

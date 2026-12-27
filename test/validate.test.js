@@ -9,11 +9,11 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildIndex } from '../skills/vision-ide/scripts/lib/index.js';
-import { CONCERN } from '../skills/vision-ide/scripts/lib/schema.js';
+import { CHAPTER, CONCERN, NODE_TYPE } from '../skills/vision-ide/scripts/lib/schema.js';
 import { countSentences, validateIndex } from '../skills/vision-ide/scripts/lib/validate.js';
 import { makeVisionDir } from './helpers.js';
 import {
-  ANIM, AUTH, CON, DEC, DECF, DESIGN, LOGIN, Q1F, Q2, RES, RESF, SHEET, TM, WF, baseModel, data, move, node, show, toFiles,
+  ANIM, AUTH, CON, DEC, DECF, DESIGN, LOGIN, Q1F, Q2, Q2F, RES, RESF, SHEET, TM, WF, baseModel, data, move, node, show, toFiles,
 } from './model.js';
 
 /** @typedef {import('./model.js').Model} Model */
@@ -36,6 +36,13 @@ test('fields of your own starting with x- are allowed', (t) => {
   assert.ok(validateModel(t, m).ok);
 });
 
+const STAGE = { id: 'look', title: 'Look', who: 'agent', do: 'Look at it.' };
+/** The auth nodes as a branch group with its review. @param {Model} m @param {string} branch */
+function group(m, branch) {
+  data(m, AUTH).branch = branch;
+  m['work/auth/review/node.md'] = node({ id: 'auth-review', title: 'Review', graph: 'work', status: 'sketched', summary: 'Look at it.', type: 'human-review' });
+}
+
 /** @type {{ rule: string, name?: string, file?: string, change: (m: Model) => void }[]} */
 const ERROR_CASES = [
   { rule: 'parse-error', file: TM, change: (m) => { m[TM] = '---\nid: threat-model\ntitle: [unclosed\n---\n'; } },
@@ -56,7 +63,18 @@ const ERROR_CASES = [
   { rule: 'field-not-for-graph', file: LOGIN, change: (m) => { data(m, LOGIN).code = ['src/**']; } },
   { rule: 'missing-summary', change: (m) => { delete data(m, ANIM).summary; } },
   { rule: 'summary-sentences', change: (m) => { data(m, ANIM).summary = 'One thing. Another thing. A third thing.'; } },
-  { rule: 'missing-type-mode', change: (m) => { delete data(m, ANIM).mode; } },
+  { rule: 'missing-type', change: (m) => { delete data(m, ANIM).type; } },
+  { rule: 'unknown-type', change: (m) => { data(m, ANIM).type = 'spike'; } },
+  { rule: 'unknown-stage', change: (m) => { data(m, ANIM).stage = 'build'; } },
+  { rule: 'duplicate-stage', change: (m) => { data(m, ANIM).stages = [STAGE, STAGE]; } },
+  { rule: 'bad-on-fail', change: (m) => { data(m, ANIM).stages = [{ ...STAGE, on_fail: 'later' }, { ...STAGE, id: 'later' }]; } },
+  { rule: 'bad-branch', change: (m) => { group(m, 'main'); } },
+  { rule: 'branch-on-leaf', change: (m) => { data(m, ANIM).branch = 'feat/x'; } },
+  { rule: 'nested-branch', change: (m) => { group(m, 'feat/auth'); m['work/top/node.md'] = node({ id: 'top', title: 'Top', graph: 'work', status: 'sketched', summary: 'All.', branch: 'feat/top' }); for (const p of Object.keys(m).filter((k) => k.startsWith('work/auth/'))) move(m, p, p.replace('work/', 'work/top/')); } },
+  { rule: 'missing-field', name: 'a node type without stages', change: (m) => { m['nodes/spike.yaml'] = { schema: NODE_TYPE, data: { id: 'spike', title: 'Spike', summary: 'Try it.', stages: [] }, body: '' }; } },
+  { rule: 'dangling-ref', name: 'chapter', change: (m) => { data(m, Q2F).chapter = 'users'; } },
+  { rule: 'dangling-ref', name: 'chapter covers', change: (m) => { m['chapters/users.yaml'] = { schema: CHAPTER, data: { id: 'users', title: 'Users', status: 'open', covers: ['nope'] }, body: '' }; } },
+  { rule: 'bad-inferred', change: (m) => { data(m, 'project.md').inferred = ['colour']; } },
   { rule: 'missing-done-when', file: SHEET, change: (m) => { delete data(m, SHEET).done_when; } },
   { rule: 'missing-touches', change: (m) => { delete data(m, LOGIN).touches; } },
   { rule: 'dangling-ref', name: 'edge', change: (m) => { data(m, LOGIN).edges = [{ to: 'nope', kind: 'depends-on' }]; } },
@@ -103,6 +121,7 @@ const WARNING_CASES = [
       for (let i = 0; i < 41; i++) m[`work/auth/threat-model/t${i}/node.md`] = node({ id: `tm-${i}`, title: `Threat ${i}`, graph: 'work', status: 'fog' });
     },
   },
+  { rule: 'branch-without-review', change: (m) => { data(m, AUTH).branch = 'feat/auth'; } },
   { rule: 'missing-profile', change: (m) => { delete m['project.md']; } },
 ];
 

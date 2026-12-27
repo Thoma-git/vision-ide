@@ -5,7 +5,7 @@
  * (T2.4; G21): the only place they can be approved.
  *
  * The address says which view is open (VIEWS), with `#work/<id>` for a view drilled into a
- * node, `#inbox/<id>` for one question and `#decisions/<id>` for one decision, so the
+ * node, `#inbox/<id>` for one question, `#workflows/<id>` for one node's workflow and `#decisions/<id>` for one decision, so the
  * browser's back button works.
  *
  * Everything from the files or the agent is inserted as text (textContent, or the
@@ -15,6 +15,7 @@ import { linkedNodes } from '../shared/links.js';
 import { digest, titleOf } from './digest.js';
 import { el } from './dom.js';
 import { ChatView } from './views/chat.js';
+import { AwayView, awayLine } from './views/away.js';
 import { DecisionsView } from './views/decisions.js';
 import { GraphView } from './views/graph.js';
 import { InboxView } from './views/inbox.js';
@@ -22,6 +23,8 @@ import { OutlineView } from './views/outline.js';
 import { PanelView } from './views/panel.js';
 import { ProjectView } from './views/project.js';
 import { StaleView } from './views/stale.js';
+import { WorkflowsView } from './views/workflows.js';
+import { PHASES } from '../shared/phases.js';
 
 /** @typedef {{ status: string, handled: number, listeners: number, banner: { message: string, at: string } | null }} Agent */
 /** @typedef {{ cmd: string, hash: string, concern: string, file: string, timeout: number }} PendingCommand */
@@ -37,7 +40,7 @@ const STATUS_TEXT = /** @type {Record<string, string>} */ ({
   'needs-you': 'Needs you in the terminal',
 });
 
-const VIEWS = ['project', 'system', 'work', 'outline', 'inbox', 'decisions', 'chat'];
+const VIEWS = ['project', 'system', 'work', 'outline', 'inbox', 'workflows', 'decisions', 'away', 'chat'];
 
 /** @param {string} id @returns {any} */
 const byId = (id) => document.getElementById(id);
@@ -65,6 +68,10 @@ let decisionsView;
 let chatView;
 /** @type {ProjectView} */
 let projectView;
+/** @type {WorkflowsView} */
+let workflowsView;
+/** @type {AwayView} */
+let awayView;
 /** the view for an address that names none: a project without a profile starts at the form */
 let landing = 'system';
 /** @type {StaleView} */
@@ -132,6 +139,7 @@ async function getJson(path) {
 
 async function loadState() {
   const mine = ++stateRequest;
+  const wasAway = current?.setup.away.on;
   const state = await getJson('/api/state');
   if (mine !== stateRequest) return; // a newer request is on its way
   if (!model && !state.profile) landing = 'project'; // once: a view never changes under the user
@@ -147,12 +155,16 @@ async function loadState() {
   outlineView.setDigest(current);
   inboxView.setDigest(current);
   decisionsView.setDigest(current);
+  workflowsView.setDigest(current);
+  awayView.setDigest(current);
+  renderProgress();
+  renderAway(wasAway === true);
   projectView.setDigest(current);
   chatView.nameNodes();
-  const open = inboxView.cards.size;
+  const open = inboxView.cards.size + (inboxView.waiting ?? 0);
   document.querySelector('.tabs a[data-view=inbox]')?.replaceChildren('Inbox', ...(open ? [el('span', { class: 'badge' }, String(open))] : []));
   showSelection();
-  if (!location.hash) route();
+  if (!location.hash || location.hash.startsWith('#workflows/')) route();
 }
 
 async function loadChat() {
@@ -181,6 +193,38 @@ function showAgent(agent) {
   byId('banner-terminal').hidden = !agent.banner;
   byId('banner-terminal-message').textContent = agent.banner?.message ?? '';
   chatView.setAgent(agent);
+}
+
+/** The scan, in every view. */
+function renderProgress() {
+  const p = current?.setup.progress;
+  const box = byId('banner-progress');
+  box.hidden = !p;
+  if (!p) return;
+  const at = PHASES.findIndex((x) => x.id === p.phase);
+  const part = p.of ? Math.min(1, (p.at ?? 0) / p.of) : 0.5;
+  box.replaceChildren(el('strong', {}, 'Reading your project'),
+    el('progress', { max: '1', value: String((at + part) / PHASES.length), 'aria-label': 'Progress of the scan' }),
+    el('span', {}, `${PHASES[at]?.title ?? p.phase}${p.step ? `: ${p.step}` : ''}`));
+}
+
+/** @param {boolean} was it was on until this change */
+function renderAway(was) {
+  const away = current?.setup.away;
+  if (!away) return;
+  const line = awayLine(away);
+  const seen = sessionStorage.getItem('vision-ide:away-seen') === away.ended;
+  const box = byId('banner-away');
+  box.hidden = !line || (!away.on && seen);
+  const hide = el('button', { type: 'button', class: 'link' }, 'Hide');
+  hide.addEventListener('click', () => {
+    sessionStorage.setItem('vision-ide:away-seen', away.ended ?? '');
+    box.hidden = true;
+  });
+  box.replaceChildren(line, ' ', el('a', { href: '#away' }, away.on ? 'Look or stop' : 'What it did'), ...(away.on ? [] : [' ', hide]));
+  if (was && !away.on && away.reason !== 'you are back' && 'Notification' in window && Notification.permission === 'granted') {
+    new Notification('vision-ide needs you', { body: line || `The agent stopped because ${away.reason}.` });
+  }
 }
 
 // ---- outline -----------------------------------------------------------------------
@@ -280,13 +324,14 @@ function route() {
     if (tab.getAttribute('data-view') === open) tab.setAttribute('aria-current', 'page');
     else tab.removeAttribute('aria-current');
   }
-  for (const view of ['outline', 'inbox', 'decisions']) byId(view).hidden = open !== view;
+  for (const view of ['outline', 'inbox', 'workflows', 'decisions', 'away']) byId(view).hidden = open !== view;
   byId('about').hidden = open !== 'project'; // `project` is the id of its name
   byId('main').classList.toggle('chat-only', open === 'chat'); // it is beside every other view
   const graph = open === 'system' || open === 'work';
   byId('graph').hidden = !graph;
   graphView.visible = graph;
   if (graph) graphView.show(open, node || null);
+  if (open === 'workflows' && node) workflowsView.editNode(node);
   if (open === 'inbox' && node) inboxView.reveal(node);
   if (open === 'decisions' && node) decisionsView.reveal(node);
 }
@@ -323,6 +368,7 @@ document.addEventListener('DOMContentLoaded', () => {
   projectView = new ProjectView(byId('about'), {
     start: async (text) => void await postEvents([{ type: 'chat', payload: { text } }]),
     onChange: () => chatView.draft('About the project profile: '),
+    send: async (events) => void await postEvents(events),
   });
   chatView = new ChatView({
     onNode: select, title: (id) => (current?.nodes.has(id) ? titleOf(current, id) : null), about: () => selected,
@@ -330,8 +376,24 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   graphView = new GraphView({ onSelect: toggleSelect });
   outlineView = new OutlineView(byId('outline'), { onSelect: toggleSelect });
-  panelView = new PanelView(byId('panel'), { onOpen: openNode, onAnswer: openQuestion, onClose: () => select(null) });
-  inboxView = new InboxView(byId('inbox'), { onNode: select, send: async (events) => void await postEvents(events) });
+  panelView = new PanelView(byId('panel'), { onOpen: openNode, onAnswer: openQuestion, onClose: () => select(null), send: async (events) => void await postEvents(events) });
+  inboxView = new InboxView(byId('inbox'), {
+    onNode: select, send: async (events) => void await postEvents(events),
+    checkIssues: async () => {
+      const res = await fetch('/api/issues/check', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+      if (!res.ok) throw new Error("Couldn't check for issues; see runtime/server.log.");
+      return res.json();
+    },
+  });
+  workflowsView = new WorkflowsView(byId('workflows'), { send: async (events) => void await postEvents(events), discuss: (text) => chatView.draft(text) });
+  awayView = new AwayView(byId('away'), { send: async (events) => void await postEvents(events), onNode: select });
+  const theme = byId('theme');
+  theme.value = document.documentElement.dataset.theme ?? '';
+  theme.addEventListener('change', () => {
+    if (theme.value) document.documentElement.dataset.theme = theme.value;
+    else delete document.documentElement.dataset.theme;
+    document.cookie = `vi_theme=${theme.value}; path=/; SameSite=Strict; max-age=${theme.value ? 31536000 : 0}`;
+  });
   decisionsView = new DecisionsView(byId('decisions'), {
     onNode: select, onDecision: openDecision,
     onDiscuss: (r) => chatView.draft(`About the decision “${r.data.title}” (${r.id}): `),

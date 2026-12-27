@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { foldChains } from '../skills/vision-ide/assets/shared/chains.js';
-import { criticalEdges, criticalPath, obstacles, readyFrontier } from '../skills/vision-ide/assets/shared/frontier.js';
+import { criticalEdges, criticalPath, obstacles, unfinishedLeaves } from '../skills/vision-ide/assets/shared/frontier.js';
 import { makeModel } from '../skills/vision-ide/assets/shared/graph.js';
 import { holdsAny, linkedNodes } from '../skills/vision-ide/assets/shared/links.js';
 import { AMBITION, AUDIENCE, DATA_SENSITIVITY, LIFESPAN } from '../skills/vision-ide/scripts/lib/schema.js';
@@ -17,7 +17,10 @@ import { blockers, displayStatus, isFinished, statusCounts } from '../skills/vis
 import { buildIndex } from '../skills/vision-ide/scripts/lib/index.js';
 import { buildState } from '../skills/vision-ide/scripts/lib/server/app.js';
 import { makeVisionDir, nodeMd } from './helpers.js';
-import { baseModel, toFiles } from './model.js';
+import { baseModel, data, SHEET, toFiles } from './model.js';
+
+/** The leaves nothing keeps from starting. @param {import('../skills/vision-ide/assets/shared/graph.js').Model} m */
+const readyFrontier = (m) => unfinishedLeaves(m).filter((id) => obstacles(m, id).length === 0);
 import { cli } from './server-helpers.js';
 
 const PROTOTYPE = fileURLToPath(new URL('../evals/fixtures/prototype-with-model', import.meta.url));
@@ -228,8 +231,11 @@ test('the Inbox order: blocking, then the rest, then what waits for another answ
     q('after', { deps: ['block'], blocking: true }), q('settled', { deps: ['gone'] }), q('block', { blocking: true }),
     q('answered', { status: 'answered' }), { id: 'd', kind: 'decision', data: { status: 'open' } },
   ]);
-  const ids = Object.fromEntries(Object.entries(order).map(([k, v]) => [k, v.map((x) => x.id)]));
-  assert.deepEqual(ids, { blocking: ['block'], open: ['careful', 'old', 'check', 'settled', 'skim'], later: ['after'] });
+  const ids = Object.fromEntries((/** @type {const} */ (['blocking', 'open', 'later', 'unsure'])).map((k) => [k, order[k].map((x) => x.id)]));
+  assert.deepEqual(ids, { blocking: ['block'], open: ['careful', 'old', 'check', 'settled', 'skim'], later: ['after'], unsure: [] });
+  const setup = inboxOrder([q('u', { chapter: 'users' }), q('p', { chapter: 'parts' }), q('later', { chapter: 'users', deferred: true })], [{ id: 'users', title: 'Users', order: 2 }, { id: 'parts', title: 'Parts', order: 1 }]);
+  assert.deepEqual(setup.setup.map((c) => [c.title, c.questions.map((x) => x.id)]), [['Parts', ['p']], ['Users', ['u']]]);
+  assert.deepEqual(setup.unsure.map((x) => x.id), ['later']);
 });
 
 test('the start form offers what the profile allows, and says what is left open', () => {
@@ -270,27 +276,31 @@ test('chains: anything joining or leaving mid-run ends it; parents and soft edge
 
 // ---- the CLI and the page -------------------------------------------------------------------
 
-test('vi next on the prototype fixture: nothing ready, the question that blocks, the critical path', () => {
+test('vi next on the prototype fixture: the user is next everywhere, the question that blocks, the critical path', () => {
   const r = cli('next', '--dir', PROTOTYPE);
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout, [
-    'Ready to start: none',
+    'The agent can go on: none',
+    'The user is next (2):',
+    '- auth: Accounts and login (task, Grill; on the critical path)',
+    '- streaks: Streaks (task, Grill)',
     'Blocking questions (1):',
     '- q-20261110-w8x3: Does a streak survive a missed day? (recommended: A, "No: a missed day resets it") Holds up: streaks',
-    'Not blocked, but not ready yet: work these out (1):',
-    '- auth: Accounts and login (sketched; on the critical path)',
-    'Waiting for other work or an answer: 2',
+    'Not worked out yet (1):',
+    '- sharing: Share with friends (task, Grill; fog; on the critical path)',
     'Critical path (2 unfinished leaves): auth (sketched) → sharing (fog)',
     '',
   ].join('\n'));
 });
 
-test('vi next: a ready leaf, --json, and projects with nothing to pick', (t) => {
-  const dir = makeVisionDir(t, toFiles(baseModel()));
+test('vi next: a leaf the agent can go on with, --json, and projects with nothing to pick', (t) => {
+  const m = baseModel();
+  data(m, SHEET).stage = 'plan';
+  const dir = makeVisionDir(t, toFiles(m));
   const r = cli('next', '--dir', dir);
-  assert.match(r.stdout, /^Ready to start \(1\):\n- design-sheet: Design sheet \(task, hitl; on the critical path\)\n/);
+  assert.match(r.stdout, /^The agent can go on \(1\):\n- design-sheet: Design sheet \(task, Plan; on the critical path\)\n/);
   const json = JSON.parse(cli('next', '--json', '--dir', dir).stdout);
-  assert.deepEqual(json.ready.map((/** @type {any} */ l) => l.id), ['design-sheet']);
+  assert.deepEqual(json.agent.map((/** @type {any} */ l) => l.id), ['design-sheet']);
   assert.deepEqual(json.criticalPath, [{ id: 'design-sheet', status: 'ready' }, { id: 'auth-login', status: 'ready' }]);
 
   assert.match(cli('next', '--dir', makeVisionDir(t, { 'README.md': '# x\n' })).stdout, /^The work graph is empty/);

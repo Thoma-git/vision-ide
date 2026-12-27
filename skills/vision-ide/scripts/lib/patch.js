@@ -12,12 +12,12 @@
  * server's mechanical edits (lib/server/mechanical.js) both go through it.
  */
 import { createHash } from 'node:crypto';
-import { ARCHIVE_DIR, buildIndex, CONCERNS_DIR, descendants, NODE_FILE, PROFILE_FILE, WORKFLOWS_DIR } from './index.js';
+import { ARCHIVE_DIR, buildIndex, CHAPTERS_DIR, CONCERNS_DIR, descendants, NODE_FILE, NODE_TYPES_DIR, PROFILE_FILE, WORKFLOWS_DIR } from './index.js';
 import { isNodeId, newRecordId, recordFileName } from './ids.js';
 import { LOCK_FILE, LockTimeoutError, withWriteLock } from './lock.js';
 import { findRefs, removeRefs } from './refs.js';
 import { revisitContext, revisitDue } from './revisit.js';
-import { CONCERN, GRAPHS, NODE, PROFILE, RECORD_DIRS, SCHEMAS, WORKFLOW } from './schema.js';
+import { CHAPTER, CONCERN, GRAPHS, NODE, NODE_TYPE, PROFILE, RECORD_DIRS, SCHEMAS, WORKFLOW } from './schema.js';
 import { commit, diskTree, isWithin, Overlay, UnsupportedFileError } from './tree.js';
 import { validateIndex } from './validate.js';
 import { serializeFrontmatterDoc, serializeYamlFile } from './yaml-io.js';
@@ -74,14 +74,19 @@ const PROTECTED = {
 /**
  * Project files that are plain YAML, one per id, which add to or replace the skill's own
  * (design §8.1, §9.1).
- * @type {Record<'workflow' | 'concern', { dir: string, schema: RecordSchema, list: 'workflows' | 'concerns', example: string }>}
+ * @type {Record<'workflow' | 'concern' | 'node-type' | 'chapter', { dir: string, schema: RecordSchema, list: 'workflows' | 'concerns' | 'nodeTypes' | 'chapters', example: string }>}
  */
 const YAML_KINDS = {
   workflow: { dir: WORKFLOWS_DIR, schema: WORKFLOW, list: 'workflows', example: 'expand-node' },
   concern: { dir: CONCERNS_DIR, schema: CONCERN, list: 'concerns', example: 'e2e-tests' },
+  'node-type': { dir: NODE_TYPES_DIR, schema: NODE_TYPE, list: 'nodeTypes', example: 'design-review' },
+  chapter: { dir: CHAPTERS_DIR, schema: CHAPTER, list: 'chapters', example: 'users' },
 };
 /** @param {unknown} kind @returns {kind is keyof typeof YAML_KINDS} */
-const isYamlKind = (kind) => kind === 'workflow' || kind === 'concern';
+const isYamlKind = (kind) => typeof kind === 'string' && Object.hasOwn(YAML_KINDS, kind);
+
+/** @param {ProjectIndex} index */
+const yamlDocs = (index) => Object.values(YAML_KINDS).flatMap(({ list }) => index[list]);
 
 /** @param {unknown} v @returns {v is Data} */
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -312,7 +317,7 @@ function checkExpect(index, expect) {
   const current = {};
   for (const [key, want] of Object.entries(expect)) {
     const file = index.nodes.get(key)?.file ?? index.records.get(key)?.file
-      ?? (key === PROFILE_FILE || [...index.workflows, ...index.concerns].some((w) => w.file === key) ? key : null);
+      ?? (key === PROFILE_FILE || yamlDocs(index).some((w) => w.file === key) ? key : null);
     const now = file && index.tree.isFile(file) ? contentHash(index.tree.readBytes(file)) : null;
     current[key] = now;
     if (now === want) continue;
@@ -336,7 +341,7 @@ function hashesOf(index, changes) {
   for (const n of index.nodes.values()) keyOfFile.set(n.file, n.id);
   for (const r of index.records.values()) keyOfFile.set(r.file, r.id);
   keyOfFile.set(PROFILE_FILE, PROFILE_FILE);
-  for (const w of [...index.workflows, ...index.concerns]) keyOfFile.set(w.file, w.file);
+  for (const w of yamlDocs(index)) keyOfFile.set(w.file, w.file);
   /** @type {Record<string, string>} */
   const out = {};
   for (const [file, content] of changes.writes) {
@@ -421,7 +426,7 @@ class PatchState {
     if (isYamlKind(op.kind)) return this.createYaml(op, op.kind);
     const kind = RECORD_KINDS.find((k) => k === op.kind);
     if (kind) return this.createRecord(op, kind);
-    throw badOp('create needs "kind": node, decision, question, research, profile, workflow or concern');
+    throw badOp('create needs "kind": node, decision, question, research, profile, workflow, concern, node-type or chapter');
   }
 
   /** @param {Data} op */
@@ -587,7 +592,7 @@ class PatchState {
       const doc = this.yamlDoc(op.kind, op.id);
       return { item: doc, schema: YAML_KINDS[op.kind].schema, key: doc.file, locked: PROTECTED.yaml };
     }
-    if (op.kind !== undefined) throw badOp('update finds nodes and records by "id"; "kind" is only for "profile", "workflow" and "concern"');
+    if (op.kind !== undefined) throw badOp('update finds nodes and records by "id"; "kind" is only for "profile", "workflow", "concern", "node-type" and "chapter"');
     if (typeof op.id !== 'string') throw badOp('update needs "id" (or "kind": "profile")');
     const node = this.index.nodes.get(op.id);
     if (node) return { item: node, schema: NODE, key: node.id, locked: PROTECTED.node };
@@ -718,6 +723,7 @@ class PatchState {
     return [
       ...[...this.index.nodes.values()].map((n) => ({ key: n.id, file: n.file, kind: 'node', schema: NODE, holder: n })),
       ...[...this.index.records.values()].map((r) => ({ key: r.id, file: r.file, kind: r.kind, schema: SCHEMAS[r.kind], holder: r })),
+      ...this.index.chapters.map((c) => ({ key: c.file, file: c.file, kind: 'chapter', schema: CHAPTER, holder: c })),
     ];
   }
 

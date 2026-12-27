@@ -8,6 +8,7 @@
  * (select), expand or collapse, and drill in.
  */
 import { svg } from '../dom.js';
+import { WHO } from '../icons.js';
 import { HEADER, STUB_HEIGHT } from './elk-graph.js';
 
 /** @typedef {import('./elk-graph.js').Layout} Layout */
@@ -18,7 +19,17 @@ import { HEADER, STUB_HEIGHT } from './elk-graph.js';
  * What a node shows. `counts`: how many parts have each status, for the bar; `fold`: the
  * steps of the open chain it starts; `chain`: it is a folded chain.
  * @typedef {{ title: string, status: string, meta: string, parts: number, expanded: boolean, counts?: Record<string, number>,
- *   fold?: number, chain?: boolean, ready?: boolean, critical?: boolean }} NodeInfo
+ *   fold?: number, chain?: boolean, critical?: boolean, unconfirmed?: boolean, turn?: Turn }} NodeInfo
+ */
+
+/**
+ * Whose turn it is (VISION §19 H9): a leaf's stages and what happens next, or how many
+ * parts wait for whom. `tone` colours the node.
+ * @typedef {object} Turn
+ * @property {'you' | 'agent' | 'running' | 'waiting' | 'shape' | 'finished'} tone
+ * @property {string} label
+ * @property {{ who: 'human' | 'agent', title: string }[]} stages
+ * @property {number} at
  */
 
 /**
@@ -59,13 +70,18 @@ function clip(text, room) {
   return `${text.slice(0, end).trimEnd()}…`;
 }
 
+const STAGE = 20;
+/** @param {string} label */
+const turnWidth = (label) => measure(label) * 0.88;
+
 /** The room a node's buttons take. @param {{ parts?: number, fold?: number }} info */
 const toolsWidth = ({ parts, fold }) => (parts ? 2 * TOOL + 8 : fold ? TOOL + 8 : 0);
 
-/** @param {{ title: string, meta?: string, parts?: number, fold?: number }} info */
-export function headerWidth({ title, meta = '', parts, fold }) {
-  const text = Math.max(measure(title), measure(meta) * 0.88);
-  return Math.ceil(Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, text + 2 * TEXT_X + toolsWidth({ parts, fold }))));
+/** @param {{ title: string, meta?: string, parts?: number, fold?: number, turn?: Turn }} info */
+export function headerWidth({ title, meta = '', parts, fold, turn }) {
+  const text = Math.max(measure(title), measure(meta) * 0.88) + toolsWidth({ parts, fold });
+  const last = turn ? turn.stages.length * STAGE + 8 + turnWidth(turn.label) : 0;
+  return Math.ceil(Math.max(Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, text + 2 * TEXT_X)), last + 2 * TEXT_X));
 }
 
 /** @param {number} x @param {number} y */
@@ -187,7 +203,9 @@ export class Drawing {
     g.dataset.status = info.status;
     g.classList.toggle('open', info.expanded);
     g.classList.toggle('chain', info.chain === true);
-    g.classList.toggle('can-start', info.ready === true);
+    g.classList.toggle('unconfirmed', info.unconfirmed === true);
+    if (info.turn) g.dataset.turn = info.turn.tone;
+    else delete g.dataset.turn;
     g.classList.toggle('critical', info.critical === true);
     for (const rect of /** @type {NodeListOf<SVGElement>} */ (g.querySelectorAll('.box, .hit'))) {
       rect.style.width = `${box.width}px`;
@@ -195,7 +213,7 @@ export class Drawing {
     }
     const main = /** @type {SVGElement} */ (find('.g-main'));
     const room = box.width - 2 * TEXT_X - toolsWidth(info);
-    main.setAttribute('aria-label', `${info.chain ? 'Show the steps: ' : ''}${info.title}, ${info.meta}${info.critical ? ', on the critical path' : ''}`);
+    main.setAttribute('aria-label', `${info.chain ? 'Show the steps: ' : ''}${info.title}, ${info.meta}${info.turn ? `, ${info.turn.label}` : ''}${info.critical ? ', on the critical path' : ''}`);
     /** @type {Element} */ (main.querySelector('.name')).textContent = clip(info.title, room);
     /** @type {Element} */ (main.querySelector('.meta')).textContent = clip(info.meta, room / 0.88);
     /** @type {Element} */ (main.querySelector('title')).textContent = [
@@ -203,6 +221,8 @@ export class Drawing {
       ...(info.critical ? ['On the critical path'] : []),
       ...(info.counts ? [`Parts: ${BAR.filter((s) => info.counts?.[s]).map((s) => `${info.counts?.[s]} ${s}`).join(', ')}`] : []),
     ].join('\n');
+    find('.g-turn')?.remove();
+    if (info.turn) main.before(this.turn(info.turn));
     find('.g-bar')?.remove();
     if (info.counts) main.before(this.bar(info.counts, headerWidth(info) - 2 * TEXT_X));
 
@@ -222,6 +242,17 @@ export class Drawing {
       /** @type {Element} */ (node.querySelector('title')).textContent = t.label;
     }
     find('.g-toggle')?.setAttribute('aria-expanded', String(info.expanded));
+  }
+
+  /** The stages, the current one filled, and in words whose turn it is. @param {Turn} turn */
+  turn({ stages, at: now, label }) {
+    return svg('g', { class: 'g-turn' }, ...stages.map((s, i) => {
+      const g = svg('g', { class: `g-stage ${s.who}${i < now ? ' past' : i === now ? ' now' : ''}` },
+        svg('rect', { width: String(STAGE - 3), height: '17', rx: '4' }), svg('path', { d: WHO[s.who], 'fill-rule': 'evenodd', transform: 'translate(3 3) scale(.69)' }),
+        svg('title', {}, `${s.title} (${s.who === 'human' ? 'you' : 'agent'})${i < now ? ': done' : i === now ? ': now' : ''}`));
+      g.style.transform = at(TEXT_X + i * STAGE, HEADER - 2);
+      return g;
+    }), svg('text', { class: 'turn', x: String(TEXT_X + stages.length * STAGE + (stages.length ? 5 : 0)), y: String(HEADER + 11) }, label));
   }
 
   /** The parts' statuses as one stacked bar. @param {Record<string, number>} counts @param {number} width */

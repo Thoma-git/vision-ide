@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { findChrome, launchChrome } from './browser.js';
 import { DECISION, QUESTION } from '../skills/vision-ide/scripts/lib/schema.js';
@@ -157,9 +157,9 @@ test('the graphs: open in place, drill in, follow a stub, and the way back, by m
   assert.deepEqual(page.problems, []);
 });
 
-test('the work graph: chains fold and unfold, and what can start and the critical path stand out', { skip }, async (t) => {
+test('the work graph: chains fold and unfold, and whose turn it is and the critical path stand out', { skip }, async (t) => {
   /** @param {string} id @param {string} status @param {string[]} [deps] */
-  const work = (id, status, deps = []) => nodeMd({ id, title: `Step ${id}`, graph: 'work', status, summary: 'A step.', type: 'task', mode: 'afk', touches: ['app'], done_when: ['it works'], edges: deps.map((to) => ({ to, kind: 'depends-on' })) });
+  const work = (id, status, deps = []) => nodeMd({ id, title: `Step ${id}`, graph: 'work', status, summary: 'A step.', type: 'task', ...(status === 'ready' ? { stage: 'plan' } : {}), touches: ['app'], done_when: ['it works'], edges: deps.map((to) => ({ to, kind: 'depends-on' })) });
   const { info } = serve(t, {
     'system/app/node.md': nodeMd({ id: 'app', title: 'App', graph: 'system', status: 'sketched', summary: 'The app.' }),
     'work/a/node.md': work('a', 'done'), 'work/b/node.md': work('b', 'ready', ['a']), 'work/c/node.md': work('c', 'ready', ['b']),
@@ -180,13 +180,16 @@ test('the work graph: chains fold and unfold, and what can start and the critica
   await page.until(`${NODES} === 'chain:a end side'`);
   assert.equal(await page.evaluate("document.querySelector('.g-node.chain .name').textContent"), 'Step a … Step c');
   assert.equal(await page.evaluate("document.querySelector('.g-node.chain .meta').textContent"), '3 steps · 1 finished · ready');
-  assert.equal(await marked('can-start'), 'chain:a side');
+  const AGENT = "[...document.querySelectorAll('.g-node[data-turn=agent]')].map((g) => g.dataset.id).join(' ')";
+  assert.equal(await page.evaluate(AGENT), 'chain:a side');
+  assert.equal(await page.evaluate("document.querySelector('.g-node[data-id=side] .turn').textContent"), 'Agent only');
+  assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.g-node[data-id=side] .g-stage')].map((g) => g.getAttribute('class'))"), ['g-stage human past', 'g-stage agent now', 'g-stage agent', 'g-stage agent']);
   assert.equal(await marked('critical'), 'chain:a end');
   assert.equal(await page.evaluate("[...document.querySelectorAll('.g-edge.critical')].map((e) => e.dataset.source + '>' + e.dataset.target).join(' ')"), 'chain:a>end');
   assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.g-node[data-id=end] .g-bar rect')].map((r) => r.dataset.count + ' ' + r.dataset.status)"), ['1 done', '2 blocked']);
 
   // The toggles name the numbers and switch each highlight.
-  assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.toggle')].map((b) => b.textContent)"), ['Can start now (2)', 'Critical path (4)']);
+  assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.toggle')].map((b) => b.textContent)"), ['Needs you (0)', 'Agent can do now (2)', 'Critical path (4)']);
   assert.equal(await page.evaluate(STROKE), '2px');
   await click('#toggle-critical');
   assert.equal(await page.evaluate(STROKE), '1px');
@@ -195,7 +198,10 @@ test('the work graph: chains fold and unfold, and what can start and the critica
   // Unfold: the steps, the focus on the first; fold it again from there.
   await click('.g-node.chain > .g-main');
   await page.until(`${NODES} === 'a b c end side' && document.activeElement?.parentNode.dataset.id === 'a'`);
-  assert.equal(await marked('can-start'), 'b side');
+  assert.equal(await page.evaluate(AGENT), 'b side');
+  await click('#toggle-agent');
+  assert.equal(await marked('in-only'), 'b side');
+  await click('#toggle-agent');
   await click('.g-node[data-id=c] > .g-main');
   assert.equal(await page.evaluate("document.getElementById('context-node').textContent"), 'Step c (c)');
   await click('.g-node[data-id=end] > .g-main');
@@ -242,7 +248,7 @@ test('the node panel, linked nodes across the graphs, the concern lens, and the 
   await page.until(`${NODES} === 'auth-login threat-model'`);
   await click('.g-node[data-id=auth-login] > .g-main');
   assert.equal(await page.evaluate(`${PANEL}.querySelector('h3').textContent`), 'Login endpoints');
-  assert.equal(await page.evaluate(`${PANEL}.querySelector('.facts').textContent`), 'blocked · task · afk · on the critical path');
+  assert.equal(await page.evaluate(`${PANEL}.querySelector('.facts').textContent`), 'blocked · Implementation · on the critical path');
   assert.equal(await part('Waiting for'), 'an answer: Rate-limit login?\nDesign to be finished (through Auth)');
   assert.equal(await part('Done when'), 'endpoints pass integration tests\nnpm test -- auth');
   assert.equal(await part('Touches'), 'Authentication\nDatabase');
@@ -478,7 +484,7 @@ test('from an empty repo to a profile and first graphs, all on the page (Phase 1
   };
   patch('ops:\n  - op: create\n    kind: profile\n    set:\n      ambition: throwaway\n      lifespan: days\n      audience: public\n      data_sensitivity: none\n      platforms: [web]\n    body: A tip calculator <b>for fun</b>.\n');
   await page.until("document.querySelector('.project dl')?.checkVisibility()");
-  assert.equal(await page.evaluate("[...document.querySelectorAll('.project dl > *')].map((x) => x.textContent).join('|')"), 'Ambition|A throwaway|Lifespan|Days|Audience|Anyone|Data|Nothing sensitive|Platforms|web');
+  assert.equal(await page.evaluate("[...document.querySelectorAll('.project dl > *')].map((x) => x.querySelector('select')?.selectedOptions[0].text ?? x.textContent).join('|')"), 'Ambition|A throwaway|Lifespan|Days|Audience|Anyone|Data|Nothing sensitive|Platforms|web');
   assert.match(await page.evaluate("document.querySelector('.project .md').textContent"), /<b>for fun<\/b>/);
   await page.evaluate("location.hash = 'system'");
   await page.until("document.getElementById('graph-message').textContent.startsWith('Nothing here yet')");
@@ -487,7 +493,7 @@ test('from an empty repo to a profile and first graphs, all on the page (Phase 1
   await page.until("document.querySelector('.g-node[data-id=widget]') !== null");
   await page.evaluate("location.hash = 'project'");
   await page.until("document.querySelector('.project-about').innerText.includes('System map: 1 part')");
-  assert.match(await page.evaluate("document.querySelector('.project-about').innerText"), /Work graph: 2 pieces of work, 0 done, 0 can start now/);
+  assert.match(await page.evaluate("document.querySelector('.project-about').innerText"), /Work graph: 2 pieces of work, 0 done; 0 need you, the agent can do 0 now/);
   assert.equal(cli('validate', '--dir', root).status, 0);
   assert.deepEqual(page.problems, []);
 });
@@ -523,5 +529,109 @@ test('the page shows a command waiting for approval exactly, and approving it le
   const r = cli('detect', 'smoke', '--dir', root);
   assert.match(r.stdout, /: present \(0\.95\): exit 0/);
   assert.equal(existsSync(join(root, 'ran.txt')), true);
+  assert.deepEqual(page.problems, []);
+});
+
+test('an existing project: the scan instead of the form, issues, unconfirmed parts, the theme (VISION §19)', { skip }, async (t) => {
+  const { info, root } = serve(t, { 'README.md': '# x\n' });
+  mkdirSync(join(root, 'src'));
+  writeFileSync(join(root, 'src/app.js'), 'export const a = 1; // FIXME: <b>wrong</b> name\n');
+  const page = await launchChrome(t, /** @type {string} */ (chrome));
+  /** @param {string[]} args @param {string} [input] */
+  const vi = (args, input) => {
+    const r = spawnSync(process.execPath, [CLI, ...args, '--dir', root], { input, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+  };
+  await page.open(info.url);
+  await page.until("document.querySelector('.scan')?.innerText.startsWith('This project exists already')");
+  assert.equal(await page.evaluate("document.querySelector('.start').checkVisibility()"), false);
+  vi(['progress', 'map', 'reading', 'src', '--at', '1', '--of', '2']);
+  await page.until("document.querySelector('.phases .now')?.textContent === 'Drawing the system mapreading src (1 of 2)'");
+  assert.match(await page.evaluate("document.getElementById('banner-progress').textContent"), /Drawing the system map: reading src/);
+
+  vi(['patch'], 'ops:\n  - op: create\n    kind: node\n    graph: system\n    id: app\n    set:\n      title: App\n      status: sketched\n      summary: All of it.\n      inferred: true\n  - op: create\n    kind: node\n    parent: app\n    id: core\n    set:\n      title: Core\n      status: sketched\n      summary: The core.\n      inferred: true\n  - op: create\n    kind: profile\n    set:\n      ambition: product\n      inferred: [ambition]\n    body: A tool.\n  - op: create\n    kind: chapter\n    set:\n      id: users\n      title: Users\n      status: open\n');
+  vi(['progress', '--end']);
+  await page.until("document.querySelector('.chapters')?.textContent === 'Usersnot asked yet'");
+  assert.equal(await page.evaluate("document.querySelector('.scan').hidden"), true);
+  await page.evaluate("document.getElementById('profile-confirm').click()");
+  await page.until("!document.getElementById('profile-confirm')");
+
+  await page.evaluate("location.hash = 'system'");
+  await page.until("document.querySelector('.g-node[data-id=app].unconfirmed')");
+  await page.evaluate("document.querySelector('.g-node[data-id=app] > .g-main').dispatchEvent(new MouseEvent('click', { bubbles: true }))");
+  await page.evaluate("[...document.querySelectorAll('#panel button')].find((b) => b.textContent.startsWith('Confirm it and all')).click()");
+  await page.until("document.querySelector('.g-node[data-id=app]:not(.unconfirmed)')");
+  assert.doesNotMatch(readFileSync(join(root, '.vision-ide/system/app/core/node.md'), 'utf8'), /inferred/);
+
+  // The button finds what is new, wakes the agent, and a dismissed one doesn't return.
+  await page.evaluate("location.hash = 'inbox'");
+  const press = (/** @type {string} */ text) => page.evaluate(`[...document.querySelectorAll('.inbox button')].find((b) => b.textContent === ${JSON.stringify(text)}).click()`);
+  await press('Check for new issues');
+  await page.until("document.querySelector('[data-issue] span')?.textContent === 'FIXME: <b>wrong</b> name'");
+  assert.match(cli('pending', '--dir', root).stdout, /issues-found/);
+  await press('Dismiss');
+  await page.until("!document.querySelector('[data-issue]')");
+  await press('Check for new issues');
+  await page.until("document.querySelector('.inbox').innerText.includes('Nothing new.')");
+
+  const BG = "getComputedStyle(document.body).backgroundColor";
+  await page.evaluate("(() => { const s = document.getElementById('theme'); s.value = 'dark'; s.dispatchEvent(new Event('change')); })()");
+  assert.equal(await page.evaluate(BG), 'rgb(22, 22, 21)');
+  await page.open(info.url);
+  await page.until(`document.getElementById('theme')?.value === 'dark' && ${BG} === 'rgb(22, 22, 21)'`);
+  assert.deepEqual(page.problems, []);
+});
+
+test('workflows: change a type by hand, review a branch, and the switch for being away (VISION §19)', { skip }, async (t) => {
+  /** @param {string} id @param {Record<string, unknown>} more */
+  const work = (id, more) => nodeMd({ id, title: id, graph: 'work', status: 'ready', summary: 'A step.', type: 'task', touches: ['app'], done_when: ['it works'], ...more });
+  const { info, root } = serve(t, {
+    'project.md': '---\nambition: product\n---\nA tool.\n',
+    'system/app/node.md': nodeMd({ id: 'app', title: 'App', graph: 'system', status: 'sketched', summary: 'The app.' }),
+    'work/pay/node.md': nodeMd({ id: 'pay', title: 'Pay', graph: 'work', status: 'sketched', summary: 'Paying.', branch: 'feat/pay' }),
+    'work/pay/a/node.md': work('build-pay', { stage: 'plan', loops: [{ from: 'test', to: 'plan', why: 'The amount was wrong', at: '2026-12-17T10:00:00Z' }] }),
+    'work/pay/b/node.md': nodeMd({ id: 'look', title: 'Look at it', graph: 'work', status: 'ready', summary: 'Check.', type: 'human-review', stage: 'review' }),
+    'reviews/look.md': '## Try it\n\n1. Run `npm start`\n',
+  });
+  const page = await launchChrome(t, /** @type {string} */ (chrome));
+  const press = (/** @type {string} */ box, /** @type {string} */ text) => page.evaluate(`[...document.querySelectorAll('${box} button')].find((b) => b.textContent === ${JSON.stringify(text)}).click()`);
+  const select = (/** @type {string} */ id) => page.evaluate(`document.querySelector('.g-node[data-id=${id}] > .g-main').dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
+  await page.open(info.url);
+  await page.until("document.querySelector('.type')");
+  await page.evaluate("location.hash = 'work/pay'");
+  await page.until("document.querySelector('.g-node[data-id=look]')");
+  await select('build-pay');
+  const text = await page.evaluate("document.getElementById('panel').innerText");
+  assert.match(text, /Agent only: Plan/);
+  assert.match(text, /Test → Plan: The amount was wrong/);
+  await press('#panel', 'Grill me on this');
+  await page.until("document.getElementById('panel').innerText.includes('Asked: the questions come')");
+
+  // Take the Plan step out: the node that stood there goes on at Build.
+  await page.evaluate("location.hash = 'workflows'");
+  await press('.type[data-type=task]', 'Edit');
+  await page.evaluate("document.querySelector('.stage-edit[data-stage=plan] [aria-label^=Remove]').click()");
+  await press('.workflows', 'Look at the change');
+  assert.equal(await page.evaluate("[...document.querySelectorAll('.compare .flow')].map((f) => [...f.children].map((c) => c.textContent).join(' ')).join(' | ')"), 'Grill Plan Build Test | Grill Build Test');
+  await press('.workflows', 'Save');
+  await page.until("document.querySelector('.type[data-type=task]')?.textContent.includes('changed in this project')");
+  assert.match(readFileSync(join(root, '.vision-ide/work/pay/a/node.md'), 'utf8'), /stage: build/);
+
+  await page.evaluate("location.hash = 'inbox'");
+  await press('.inbox', 'Open the manual');
+  await page.until("document.querySelector('#panel .review code')?.textContent === 'npm start'");
+  await press('#panel', 'Something is wrong');
+  assert.equal(await page.evaluate("document.activeElement.tagName"), 'TEXTAREA', 'it needs a reason first');
+  await press('#panel', 'Approve');
+  await page.until("document.getElementById('panel').querySelector('.facts').textContent.startsWith('done')");
+  assert.match(cli('pending', '--dir', root).stdout, /review-approve/);
+
+  await page.evaluate("location.hash = 'away'");
+  await page.evaluate("document.getElementById('away-switch').click()");
+  await page.until("document.getElementById('away-switch').textContent.startsWith(\"I'm back\")");
+  assert.match(await page.evaluate("document.getElementById('banner-away').textContent"), /works on its own/);
+  assert.match(cli('away', 'next', '--dir', root).stdout, /^work on build-pay/);
+  assert.equal(cli('away', 'finish', '--why', 'every path needs you', '--dir', root).status, 0);
+  await page.until("document.getElementById('away').innerText.includes('because every path needs you')");
   assert.deepEqual(page.problems, []);
 });

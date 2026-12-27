@@ -23,6 +23,7 @@ const PLANNED = [
   'init', 'serve', 'stop', 'status', 'listen', 'pending', 'ack', 'say', 'chat', 'wait', 'notify',
   'patch', 'validate', 'lint', 'archive', 'workflow', 'next', 'answer', 'research', 'concerns', 'detect',
   'templates', 'render-context',
+  'scan', 'progress', 'issues', 'stage', 'branch', 'guard', 'review', 'away', 'statusline',
 ];
 
 test('the command table matches the planned interface', () => {

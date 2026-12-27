@@ -8,7 +8,7 @@
  * worktree, `.git` is a file, which counts too.
  */
 import { existsSync, statSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 
 export const VISION_DIR = '.vision-ide';
 
@@ -17,7 +17,9 @@ export const VISION_DIR = '.vision-ide';
  * @returns {{ root: string, visionDir: string } | null}
  */
 export function findProject(start) {
-  let dir = resolve(start);
+  // A branch's worktree (design §16.5) works on the plan of the checkout that made it.
+  const outer = resolve(start).split(`${sep}${join(VISION_DIR, 'runtime', 'worktrees')}${sep}`);
+  let dir = outer[0];
   for (;;) {
     const candidate = join(dir, VISION_DIR);
     if (existsSync(candidate) && statSync(candidate).isDirectory()) return { root: dir, visionDir: candidate };

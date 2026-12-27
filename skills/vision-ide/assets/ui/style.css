@@ -1,40 +1,26 @@
 /* The page (design §10): plain, readable, light and dark. */
 :root {
   color-scheme: light dark;
-  --bg: #fbfbfa;
-  --panel: #ffffff;
-  --text: #1d1d1b;
-  --muted: #6b6b66;
-  --line: #e3e2de;
-  --accent: #2f5fd0;
-  --mine: #eef2fc;
-  --ok: #2e7d4f;
-  --work: #2f5fd0;
-  --warn: #9a5b00;
-  --warn-bg: #fff4de;
-  --crit: #a3317f;
-  --err: #b3261e;
-  --err-bg: #fdecea;
+  --bg: light-dark(#fbfbfa, #161615);
+  --panel: light-dark(#ffffff, #1f1f1d);
+  --text: light-dark(#1d1d1b, #ecebe7);
+  --muted: light-dark(#6b6b66, #a09f99);
+  --line: light-dark(#e3e2de, #34332f);
+  --accent: light-dark(#2f5fd0, #8fb0ff);
+  --mine: light-dark(#eef2fc, #23293a);
+  --ok: light-dark(#2e7d4f, #6cc28f);
+  --work: light-dark(#2f5fd0, #8fb0ff);
+  --warn: light-dark(#9a5b00, #f2b84b);
+  --warn-bg: light-dark(#fff4de, #3a2e14);
+  --crit: light-dark(#a3317f, #f08fc8);
+  --err: light-dark(#b3261e, #ff8a80);
+  --err-bg: light-dark(#fdecea, #3c1f1c);
+  --you: light-dark(#b4510c, #ffa964);
   font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #161615;
-    --panel: #1f1f1d;
-    --text: #ecebe7;
-    --muted: #a09f99;
-    --line: #34332f;
-    --accent: #8fb0ff;
-    --mine: #23293a;
-    --ok: #6cc28f;
-    --work: #8fb0ff;
-    --warn: #f2b84b;
-    --warn-bg: #3a2e14;
-    --crit: #f08fc8;
-    --err: #ff8a80;
-    --err-bg: #3c1f1c;
-  }
-}
+/* The switch in the top bar; without a choice the system decides. */
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
 * { box-sizing: border-box; }
 /* The page fits the window; the outline and the messages scroll inside it. */
 body { margin: 0; background: var(--bg); color: var(--text); height: 100vh; display: flex; flex-direction: column; }
@@ -80,7 +66,7 @@ main.chat-only { grid-template-columns: minmax(0, 1fr); }
 @media (max-width: 800px) {
   body { height: auto; }
   main { grid-template-columns: minmax(0, 1fr); }
-  .side, .graph, .inbox, .decisions, .project { height: 85vh; }
+  .side, .graph, .inbox, .decisions, .project, .workflows { height: 85vh; }
 }
 
 .outline { padding: 8px 20px 20px; border-right: 1px solid var(--line); overflow: auto; }
@@ -95,7 +81,9 @@ main.chat-only { grid-template-columns: minmax(0, 1fr); }
 .node .status[data-status="done"] { color: var(--ok); }
 .node .status[data-status="ready"] { color: var(--work); }
 .node .count { color: var(--warn); }
-.node .mark-ready { font-size: 12px; color: var(--work); }
+.node .mark-agent { font-size: 12px; color: var(--work); }
+.node .mark-you { font-size: 12px; font-weight: 600; color: var(--you); }
+.node .mark-unconfirmed { font-size: 12px; color: var(--warn); }
 .node .mark-critical { font-size: 12px; color: var(--crit); }
 .node.linked { border: 1px dashed var(--accent); }
 .node.dim { opacity: .4; }
@@ -109,7 +97,10 @@ span.twist { cursor: default; }
 .toggle { font-size: 13px; padding: 2px 10px; border-radius: 6px; border: 1px solid var(--line); background: none; color: var(--muted); cursor: pointer; }
 .toggle::before { content: ""; display: inline-block; width: 11px; height: 11px; margin-right: 6px; border-radius: 3px; vertical-align: -1px; border: 1px solid var(--muted); }
 .toggle[aria-pressed="true"] { color: var(--text); border-color: var(--muted); }
-.toggle-ready[aria-pressed="true"]::before { background: color-mix(in srgb, var(--work) 30%, var(--panel)); border-color: var(--work); }
+.toggle-you::before { background: color-mix(in srgb, var(--you) 30%, var(--panel)); border-color: var(--you); }
+.toggle-agent::before { background: color-mix(in srgb, var(--work) 30%, var(--panel)); border-color: var(--work); }
+.toggle-you[aria-pressed="true"]::before { background: var(--you); }
+.toggle-agent[aria-pressed="true"]::before { background: var(--work); }
 .toggle-critical[aria-pressed="true"]::before { border: 2.5px solid var(--crit); }
 .badge { font-size: 11px; font-weight: 600; margin-left: 6px; padding: 1px 6px; border-radius: 999px; background: var(--mine); color: var(--accent); }
 .lens { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
@@ -221,8 +212,25 @@ button.plain { border: 1px solid var(--line); border-radius: 8px; padding: 5px 1
 .g-bar [data-status="ready"], .g-bar [data-status="in-progress"], .g-bar [data-status="review"] { fill: var(--work); opacity: 1; }
 .g-bar [data-status="blocked"] { fill: var(--warn); opacity: 1; }
 .g-bar [data-status="fog"], .g-bar [data-status="dropped"], .g-bar [data-status="out-of-scope"] { opacity: .2; }
-/* What can start is filled, the critical path is outlined, so a node can show both. */
-.show-ready .g-node.can-start > .box { fill: color-mix(in srgb, var(--work) 16%, var(--panel)); }
+/* Whose turn it is fills the node, the critical path outlines it, so a node can show both. */
+.g-node[data-turn="you"] > .box { fill: color-mix(in srgb, var(--you) 13%, var(--panel)); }
+.g-node[data-turn="agent"] > .box, .g-node[data-turn="running"] > .box { fill: color-mix(in srgb, var(--work) 13%, var(--panel)); }
+.canvas .turn { font-size: 11.5px; font-weight: 600; fill: var(--muted); }
+.canvas [data-turn="you"] .turn { fill: var(--you); }
+.canvas [data-turn="agent"] .turn, .canvas [data-turn="running"] .turn { fill: var(--work); }
+.g-stage rect { fill: none; stroke: var(--line); }
+.g-stage path { fill: var(--muted); }
+.g-stage.past { opacity: .4; }
+.g-stage.past rect { fill: var(--line); }
+.g-stage.now rect { stroke: var(--muted); }
+[data-turn="you"] .g-stage.now rect { fill: var(--you); stroke: var(--you); }
+[data-turn="agent"] .g-stage.now rect, [data-turn="running"] .g-stage.now rect { fill: var(--work); stroke: var(--work); }
+[data-turn="you"] .g-stage.now path, [data-turn="agent"] .g-stage.now path, [data-turn="running"] .g-stage.now path { fill: var(--panel); }
+[data-turn="running"] .g-stage.now { animation: pulse 1.6s ease-in-out infinite alternate; }
+@keyframes pulse { to { opacity: .45; } }
+/* What the agent worked out and nobody confirmed yet. */
+.g-node.unconfirmed > .box { stroke: var(--warn); stroke-dasharray: 6 3; }
+.only-on .g-node:not(.in-only), .only-on .g-edge, .only-on .g-border { opacity: .25; }
 .show-critical .g-node.critical > .box { stroke: var(--crit); stroke-width: 2; }
 /* Linked to the selected node, in the other graph. */
 .canvas .g-node.linked > .box { stroke: var(--accent); stroke-width: 2.5; stroke-dasharray: 7 4; }
@@ -250,7 +258,7 @@ button.plain { border: 1px solid var(--line); border-radius: 8px; padding: 5px 1
 @keyframes appear { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   .g-node, .g-border, .g-tool, .g-node .box, .g-node .hit { transition: none; }
-  .fresh { animation: none; }
+  .fresh, .g-stage { animation: none !important; }
 }
 
 .chat { display: flex; flex-direction: column; min-height: 0; }
@@ -284,3 +292,63 @@ button.plain { border: 1px solid var(--line); border-radius: 8px; padding: 5px 1
 .context { margin: 0; font-size: 13px; color: var(--muted); }
 .link { border: 0; background: none; color: var(--accent); cursor: pointer; padding: 0 4px; }
 .error { color: var(--err); font-size: 13px; }
+
+/* Who works (design §16.4): the same two signs and colours everywhere. */
+.who { vertical-align: -2px; fill: currentColor; }
+.who-human { color: var(--you); }
+.who-agent { color: var(--work); }
+.flow { list-style: none; margin: 4px 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 4px; align-items: center; }
+.flow li { display: flex; align-items: center; gap: 5px; padding: 2px 9px; border: 1px solid var(--line); border-radius: 7px; font-size: 13px; }
+.flow li + li::before { content: "→"; color: var(--muted); margin: 0 6px 0 -16px; }
+.flow li + li { margin-left: 16px; }
+.flow li.past { color: var(--muted); }
+.flow li.past::after { content: "✓"; color: var(--ok); }
+.flow li.now { font-weight: 600; border-color: var(--muted); background: var(--mine); }
+.turn-line { font-weight: 600; }
+.turn-line[data-turn="you"] { color: var(--you); }
+.turn-line[data-turn="agent"], .turn-line[data-turn="running"] { color: var(--work); }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+button.main { border: 0; border-radius: 8px; padding: 6px 14px; background: var(--accent); color: var(--panel); font-weight: 600; cursor: pointer; }
+button.main[disabled], button.plain[disabled] { opacity: .5; cursor: default; }
+.notice { border-left: 3px solid var(--warn); padding: 4px 10px; background: var(--warn-bg); border-radius: 0 6px 6px 0; }
+.panel.reviewing { max-height: 82%; }
+.review { border: 1px solid var(--line); border-radius: 8px; padding: 4px 12px 10px; margin: 8px 0; background: var(--bg); }
+.review textarea, .workflows textarea, .workflows input[type="text"], .workflows select, .fields input, .fields select, .project dl select { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 5px 9px; }
+.review textarea { width: 100%; }
+
+.progress { display: flex; align-items: center; gap: 12px; font-size: 14px; }
+.progress progress { width: 10rem; accent-color: var(--accent); }
+.banner-away { background: var(--mine); }
+.phases { list-style: none; margin: 12px 0; padding: 0; }
+.phases li { padding: 4px 0 4px 28px; position: relative; color: var(--muted); }
+.phases li::before { content: "○"; position: absolute; left: 4px; }
+.phases li.past { color: var(--text); }
+.phases li.past::before { content: "✓"; color: var(--ok); }
+.phases li.now { color: var(--text); font-weight: 600; }
+.phases li.now::before { content: "●"; color: var(--work); animation: pulse 1s ease-in-out infinite alternate; }
+.phases .step { display: block; font-weight: 400; color: var(--muted); font-size: 13px; }
+.tag { font-size: 12px; color: var(--warn); margin-left: 6px; }
+.project ul.plainlist { list-style: none; padding: 0; margin: 6px 0; }
+.project ul.plainlist li { padding: 3px 0; }
+
+.inbox h3.part { font-size: 17px; text-transform: none; letter-spacing: 0; color: var(--text); margin-top: 22px; }
+.issues { list-style: none; margin: 0 0 24px; padding: 0; max-width: 48rem; }
+.issues li { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); margin-bottom: 6px; }
+.issues .from { grid-column: 1; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.issues button { grid-row: 1 / span 2; grid-column: 2; align-self: center; }
+.issues a { color: var(--accent); }
+
+.workflows { overflow: auto; min-width: 0; padding: 12px 20px 30px; border-right: 1px solid var(--line); }
+.workflows > * { max-width: 56rem; }
+.type { padding: 10px 16px 12px; margin: 0 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.type h3 { margin: 0; font-size: 16px; }
+.type p { margin: 3px 0; font-size: 14px; }
+.stage-edit { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); padding: 10px 12px; margin: 8px 0; display: grid; gap: 8px; }
+.stage-edit .line { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; font-size: 14px; }
+.stage-edit textarea { width: 100%; resize: vertical; }
+.stage-edit .move { margin-left: auto; display: flex; gap: 4px; }
+.compare { display: grid; grid-template-columns: max-content 1fr; gap: 6px 12px; align-items: center; margin: 10px 0; }
+.fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px 16px; align-items: center; margin: 12px 0; }
+.fields .hint { grid-column: 2; margin: -6px 0 0; font-size: 13px; color: var(--muted); }
+.fields input[type="number"] { width: 6rem; }
+@media (prefers-reduced-motion: reduce) { .phases li.now::before { animation: none; } }

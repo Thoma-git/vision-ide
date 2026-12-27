@@ -32,17 +32,26 @@ export const TERMINAL_STATUSES = /** @type {const} */ (['done', 'dropped', 'out-
  * @property {Map<string, Edge[]>} edges                each node's own edges, to nodes that exist
  * @property {Map<string, GraphRecord[]>} blockingQuestions  open blocking questions, by node
  * @property {Running} running
+ * @property {Record<string, { stages: import('./flow.js').Stage[] }>} types  node types, by id
+ * @property {Chapter[]} chapters          the setup grilling's chapters
  */
+/** @typedef {{ id: string, title: string, status: string, order?: number, covers?: string[], summary?: string }} Chapter */
+
+/** Types whose leaves change code: they name what they touch. */
+export const CODE_TYPES = new Set(['task', 'fix']);
+/** Types that are a check themselves, so they need no `done_when`. */
+export const CHECK_TYPES = new Set(['agent-review', 'human-review', 'decide']);
 
 /**
  * @param {Iterable<GraphNode>} nodes
  * @param {Iterable<GraphRecord>} [records]
  * @param {Running} [running]
+ * @param {{ types?: Model['types'], chapters?: Chapter[] }} [more]
  * @returns {Model}
  */
-export function makeModel(nodes, records = [], running = {}) {
+export function makeModel(nodes, records = [], running = {}, { types = {}, chapters = [] } = {}) {
   /** @type {Model} */
-  const model = { nodes: new Map(), roots: { system: [], work: [] }, edges: new Map(), blockingQuestions: new Map(), running };
+  const model = { nodes: new Map(), roots: { system: [], work: [] }, edges: new Map(), blockingQuestions: new Map(), running, types, chapters };
   for (const n of nodes) {
     model.nodes.set(n.id, n);
     if (n.parent === null) model.roots[n.graph].push(n.id);

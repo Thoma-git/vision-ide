@@ -1,25 +1,28 @@
 // @ts-check
 /**
- * What to work on next (`vi next`; design §4.5, §7): the ready frontier, the blocking
- * questions that hold leaves up, the leaves to work out next, and the critical path. The
- * answers come from assets/shared/, so the page shows the same.
+ * What to work on next (`vi next`; design §4.5, §7, §16.4): whose turn it is on every unfinished
+ * leaf, the blocking questions, and the critical path. The answers come from
+ * assets/shared/, so the page shows the same.
  */
 import { criticalPath, obstacles, unfinishedLeaves } from '../../assets/shared/frontier.js';
-import { makeModel } from '../../assets/shared/graph.js';
+import { groupOf, turnOf } from '../../assets/shared/flow.js';
+import { loadModel } from './model.js';
 
 /** @typedef {import('./index.js').ProjectIndex} ProjectIndex */
 /** @typedef {import('../../assets/shared/frontier.js').Obstacle} Obstacle */
 
-/** @typedef {{ id: string, title: string, status: string, type?: string, mode?: string, critical: boolean, obstacles: Obstacle[] }} Leaf */
+/** @typedef {{ id: string, title: string, status: string, type?: string, stage?: string, label: string, chapter?: string, group?: string, stop?: true, critical: boolean, obstacles: Obstacle[] }} Leaf */
 /** @typedef {{ id: string, node: string, prompt: string, recommended?: string, holds: string[] }} HoldingQuestion */
 
 /**
  * @typedef {object} Next
  * @property {number} leaves              every work leaf, finished ones included
- * @property {Leaf[]} ready               can start now
+ * @property {Leaf[]} running
+ * @property {Leaf[]} agent               the agent can go on now
+ * @property {Leaf[]} you                 the user is next
  * @property {HoldingQuestion[]} questions  open blocking questions that hold up leaves
- * @property {Leaf[]} shape               nothing blocks them, but they aren't ready yet
- * @property {Leaf[]} waiting             the other unfinished leaves
+ * @property {Leaf[]} shape               nothing blocks them, but they aren't worked out yet
+ * @property {Leaf[]} waiting             for other work or an open setup chapter
  * @property {{ id: string, status: string }[]} criticalPath  first to last
  */
 
@@ -31,29 +34,32 @@ const MAX_LINES = 10;
  * @returns {Next}
  */
 export function whatNext(index) {
-  const model = makeModel(index.nodes.values(), index.records.values());
+  const model = loadModel(index);
   const path = criticalPath(model);
   const critical = new Set(path);
   const statusOf = (/** @type {string} */ id) => String(index.nodes.get(id)?.data.status ?? 'fog');
   /** @type {Next} */
   const next = {
     leaves: [...index.nodes.values()].filter((n) => n.graph === 'work' && n.children.length === 0).length,
-    ready: [], questions: [], shape: [], waiting: [],
+    running: [], agent: [], you: [], questions: [], shape: [], waiting: [],
     criticalPath: path.map((id) => ({ id, status: statusOf(id) })),
   };
   /** @type {Map<string, HoldingQuestion>} */
   const questions = new Map();
   for (const id of unfinishedLeaves(model)) {
     const data = index.nodes.get(id)?.data ?? {};
+    const turn = turnOf(model, id);
+    if (turn.who === 'finished') continue;
     const why = obstacles(model, id);
+    const group = groupOf(model, id);
     /** @type {Leaf} */
     const leaf = {
       id, title: String(data.title ?? id), status: statusOf(id),
-      ...(typeof data.type === 'string' ? { type: data.type } : {}), ...(typeof data.mode === 'string' ? { mode: data.mode } : {}),
+      ...(typeof data.type === 'string' ? { type: data.type } : {}), ...(turn.stages[turn.at] ? { stage: turn.stages[turn.at].title } : {}),
+      label: turn.label, ...(turn.why ? { chapter: turn.why } : {}), ...(group ? { group } : {}), ...(data.stop === true ? { stop: true } : {}),
       critical: critical.has(id), obstacles: why,
     };
-    const blocked = why.some((o) => o.kind === 'dependency' || o.kind === 'question' || o.kind === 'running');
-    (why.length === 0 ? next.ready : blocked ? next.waiting : next.shape).push(leaf);
+    next[turn.who].push(leaf);
     for (const o of why) {
       if (o.kind !== 'question') continue;
       const q = questions.get(o.question) ?? holding(index, o.question, o.on);
@@ -94,15 +100,20 @@ export function formatNext(next) {
     lines.push(items.length ? `${title} (${items.length}):` : `${title}: none`, ...items.slice(0, MAX_LINES).map((i) => `- ${i}`));
     if (items.length > MAX_LINES) lines.push(`- … and ${items.length - MAX_LINES} more (--json lists them all)`);
   };
-  /** @param {Leaf} l @param {string[]} facts */
-  const line = (l, facts) => `${l.id}: ${l.title} (${[...facts, ...(l.critical ? ['on the critical path'] : [])].join('; ')})`;
+  /** @param {Leaf} l @param {string[]} [facts] */
+  const line = (l, facts = []) => `${l.id}: ${l.title} (${[[l.type, l.stage].filter(Boolean).join(', ') || l.status, ...facts, ...(l.group ? [`group ${l.group}`] : []), ...(l.stop ? ['a stop point'] : []), ...(l.critical ? ['on the critical path'] : [])].join('; ')})`;
 
-  section('Ready to start', next.ready.map((l) => line(l, [[l.type, l.mode].filter(Boolean).join(', ') || l.status])));
+  if (next.running.length) section('Being worked on', next.running.map((l) => line(l)));
+  section('The agent can go on', next.agent.map((l) => line(l)));
+  section('The user is next', next.you.map((l) => line(l)));
   if (next.questions.length) {
     section('Blocking questions', next.questions.map((q) => `${q.id}: ${q.prompt}${q.recommended ? ` (recommended: ${q.recommended})` : ''} Holds up: ${q.holds.join(', ')}`));
   }
-  if (next.shape.length) section('Not blocked, but not ready yet: work these out', next.shape.map((l) => line(l, shapeFacts(l))));
-  if (next.waiting.length) lines.push(`Waiting for other work or an answer: ${next.waiting.length}`);
+  if (next.shape.length) section('Not worked out yet', next.shape.map((l) => line(l, shapeFacts(l))));
+  if (next.waiting.length) {
+    const setup = next.waiting.filter((l) => l.chapter).length;
+    lines.push(`Waiting for other work: ${next.waiting.length - setup}${setup ? `; for open setup chapters: ${setup}` : ''}`);
+  }
   const n = next.criticalPath.length;
   lines.push(`Critical path (${n} unfinished ${n === 1 ? 'leaf' : 'leaves'}): ${next.criticalPath.map((s) => `${s.id} (${s.status})`).join(' → ')}`);
   return `${lines.join('\n')}\n`;

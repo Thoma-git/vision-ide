@@ -1,0 +1,23 @@
+id: task
+title: Implementation
+summary: Build something, from understanding it to a passing test.
+stages:
+  - id: grill
+    title: Grill
+    who: human
+    early: true
+    skill: grilling
+    do: Settle every open decision about this node with the user, one round at a time, after reading its linked documents and the code it touches. When nothing is open, ask for one confirmation of what will be built. Then set done_when, touches and status ready.
+  - id: plan
+    title: Plan
+    who: agent
+    do: List the files to change, the existing code to reuse, and the test that will prove it works. Write the plan into the node's body. If a decision turns out to be missing, fail back to grill instead of guessing.
+  - id: build
+    title: Build
+    who: agent
+    do: Implement the plan in the branch's worktree, in small commits, following the project's conventions. Write the test with the code.
+  - id: test
+    title: Test
+    who: agent
+    on_fail: build
+    do: Run every check in done_when and the project's own tests, and read the output. Done only when all pass. On a failure say what failed and why; go back to plan when the approach itself is wrong.

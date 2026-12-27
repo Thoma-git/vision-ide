@@ -1,0 +1,18 @@
+id: research
+title: Research
+summary: Find out something the project needs to know, and decide what follows from it.
+stages:
+  - id: grill
+    title: Grill
+    who: human
+    early: true
+    skill: grilling
+    do: Agree on the question, what the answer will be used for, and what would make an option unacceptable. Then set done_when and status ready.
+  - id: research
+    title: Research
+    who: agent
+    do: Follow the research workflow. Prefer primary sources, compare the serious options, and record a note with its sources and the date to look again.
+  - id: discuss
+    title: Discuss
+    who: human
+    do: Present the findings briefly with a recommendation and the trade-off, and record what the user decides.

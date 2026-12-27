@@ -17,6 +17,8 @@
  *   GET  /api/chat     the last 200 chat entries (user messages and `say` replies)
  *   POST /api/agent/ack     {seq}: events up to seq are handled
  *   POST /api/agent/say     {text, node?, status?}: a chat message from the agent
+ *   POST /api/agent/changed {}: a CLI command changed something under runtime/
+ *   POST /api/issues/check  compare the issue sources with the list; new ones wake the agent
  *   POST /api/agent/notify  {message}: a Notification hook fired ("needs you" banner)
  *
  * Every request must:
@@ -28,17 +30,23 @@
  */
 import { execFile } from 'node:child_process';
 import { timingSafeEqual } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { basename, dirname, extname, join, sep } from 'node:path';
 import { pendingCommands } from '../approvals.js';
 import { loadConcerns } from '../concerns.js';
-import { buildIndex } from '../index.js';
+import { buildIndex, REVIEWS_DIR } from '../index.js';
 import { contentHash } from '../patch.js';
 import { lenses, suggestionFacts } from '../ranking.js';
 import { describeRevisit, isoDay, revisitContext, revisitDue } from '../revisit.js';
 import { validateIndex } from '../validate.js';
 import { SKILL_DIR, skillVersion } from '../version.js';
+import { readAway, readUsage } from '../away.js';
+import { readIssues } from '../issues.js';
+import { chaptersOf, readExec, readRuntime } from '../model.js';
+import { nodeTypes } from '../node-types.js';
+import { hasContent } from '../survey.js';
 import { AgentState } from './agent.js';
 import { checkEvents, EventLog, readChat, readEvents } from './events.js';
 import { applyEvents, SIGNALS_FILE } from './mechanical.js';
@@ -98,6 +106,8 @@ export async function startServer({ visionDir, token, port = 0, assetsDir = join
   let stateDay = ''; // a trigger may fire at midnight
   /** @type {Promise<string> | null} a lint run under way */
   let linting = null;
+  /** @type {Promise<any> | null} shared by everyone who asks meanwhile */
+  let checking = null;
   let actualPort = 0;
 
   /** @param {string} event @param {unknown} data */
@@ -207,7 +217,7 @@ export async function startServer({ visionDir, token, port = 0, assetsDir = join
     }
     if (route === 'GET /api/agent') return json(res, 200, agent.snapshot());
     if (route === 'GET /api/chat') return json(res, 200, { entries: readChat(visionDir) });
-    if (req.method === 'POST' && ['/api/events', '/api/agent/ack', '/api/agent/say', '/api/agent/notify'].includes(url.pathname)) {
+    if (req.method === 'POST' && ['/api/events', '/api/agent/ack', '/api/agent/say', '/api/agent/notify', '/api/agent/changed', '/api/issues/check'].includes(url.pathname)) {
       const body = await readJson(req, res);
       if (body === undefined) return undefined;
       if (url.pathname === '/api/events') {
@@ -232,6 +242,25 @@ export async function startServer({ visionDir, token, port = 0, assetsDir = join
         return json(res, 200, { ok: true, seqs: stored.map((e) => e.seq), results: applied.effects.map((e) => e.result ?? null) });
       }
       const v = /** @type {Record<string, unknown>} */ (body.value ?? {});
+      if (url.pathname === '/api/agent/changed') {
+        stateChanged();
+        return json(res, 200, { ok: true });
+      }
+      if (url.pathname === '/api/issues/check') {
+        checking ??= runCli(['issues', 'check', '--json', '--dir', dirname(visionDir)]).then((out) => JSON.parse(out)).finally(() => {
+          checking = null;
+        });
+        const result = await checking;
+        stateChanged();
+        if (result.added && !result.told) {
+          result.told = true;
+          const [stored] = log.append([{ type: 'issues-found', payload: { count: result.added } }], [{ summary: `${result.added} new issue${result.added === 1 ? '' : 's'}: weave them into the work graph` }]);
+          broadcast('events', { seq: log.seq, events: [{ seq: stored.seq, type: stored.type, wake: true }] });
+          agent.woke(stored.seq);
+          agentChanged();
+        }
+        return json(res, 200, { ok: true, ...result });
+      }
       if (url.pathname === '/api/agent/ack') {
         if (!Number.isInteger(v.seq) || Number(v.seq) < 0 || Number(v.seq) > log.seq) {
           return json(res, 400, { ok: false, error: `seq must be a whole number from 0 to ${log.seq} (the last event)` });
@@ -324,10 +353,22 @@ export async function startServer({ visionDir, token, port = 0, assetsDir = join
  * finished node, and the server must keep answering meanwhile.
  * @param {string} root @returns {Promise<string>}
  */
-function runLint(root) {
+const runLint = (root) => runCli(['lint', '--json', '--dir', root]);
+
+/** @param {string[]} args @returns {Promise<string>} what the command printed */
+function runCli(args) {
   return new Promise((resolve, reject) => {
-    execFile(process.execPath, [join(SKILL_DIR, 'scripts', 'vision-ide.mjs'), 'lint', '--json', '--dir', root], { timeout: 60_000, maxBuffer: 16 * MAX_BODY }, (err, stdout) => (err ? reject(err) : resolve(stdout)));
+    execFile(process.execPath, [join(SKILL_DIR, 'scripts', 'vision-ide.mjs'), ...args], { timeout: 60_000, maxBuffer: 16 * MAX_BODY }, (err, stdout) => (err ? reject(err) : resolve(stdout)));
   });
+}
+
+/** The review manual of a node, or null. @param {string} visionDir @param {string} id @returns {string | null} */
+function readReview(visionDir, id) {
+  try {
+    return readFileSync(join(visionDir, REVIEWS_DIR, `${id}.md`), 'utf8');
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -348,6 +389,18 @@ export function buildState(visionDir, version) {
     nodes: [...index.nodes.values()].map(({ id, graph, dir, file, parent, children, depth, data, body }) => ({ id, graph, dir, parent, children, depth, data, body, hash: contentHash(index.tree.readBytes(file)) })),
     records: [...index.records.values()].map(({ id, kind, file, data, body }) => ({ id, kind, file, data, body, hash: contentHash(index.tree.readBytes(file)) })),
     archived: [...index.archived.keys()],
+    // node workflows, setup, issues, reviews and away mode (design §16)
+    nodeTypes: nodeTypes(index),
+    chapters: chaptersOf(index),
+    running: readExec(visionDir),
+    progress: readRuntime(visionDir, 'runtime/progress.json', null),
+    // an existing project without a plan gets the scan, not the start form (H1)
+    existing: index.nodes.size || index.profile ? null : hasContent(dirname(visionDir)),
+    issues: readIssues(visionDir).filter((i) => i.status === 'new'),
+    reviews: Object.fromEntries([...index.nodes.values()].filter((n) => n.data.type === 'human-review')
+      .flatMap((n) => { const text = readReview(visionDir, n.id); return text === null ? [] : [[n.id, text]]; })),
+    away: readAway(visionDir),
+    usage: readUsage(visionDir),
     workflows: index.workflows.map(({ file, data }) => ({ file, data })),
     // commands concerns want to run that the user hasn't approved yet (G21; design §11)
     pendingCommands: pendingCommands(index),

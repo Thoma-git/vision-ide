@@ -1,0 +1,12 @@
+id: agent-review
+title: Agent review
+summary: The agent checks finished work with fresh eyes.
+stages:
+  - id: review
+    title: Review
+    who: agent
+    do: In a fresh context, read the changes of the nodes this one depends on against what was agreed, looking for bugs, security problems, missing tests and needless complexity. List findings with file and line, the most serious first. Check each one before reporting it.
+  - id: act
+    title: Act on it
+    who: agent
+    do: Fix the small findings and run the tests again. Add a fix node for each larger one, and write a short result into the node's body.

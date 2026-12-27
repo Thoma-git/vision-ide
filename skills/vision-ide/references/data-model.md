@@ -13,6 +13,9 @@ when anything is wrong, so a failed patch is safe to fix and resend.
   work/**/node.md            work graph: what to do (a DAG through depends-on edges)
   decisions/ questions/ research/   one record per file, named <id>-<slug>.md
   archive/                   finished questions and research (`vi archive`)
+  chapters/<id>.yaml         the setup questions, by topic (`vi workflow align`)
+  nodes/<type>.yaml          node types changed or added in this project
+  issues.json                `vi issues`;  reviews/  `vi review`;  scan.json  `vi scan --mark`
   signals.jsonl  runtime/    written by the server; never by you
 ```
 
@@ -27,10 +30,15 @@ unique across both graphs (`backend-auth`, `auth-login`). Record ids
 | `title` | both | always | ≤ 80 chars |
 | `status` | both | always | `fog` → `sketched` → `specified` → `ready` → `done`; or `dropped`, `out-of-scope` |
 | `summary` | both | all but `fog` | ≤ 2 sentences, ≤ 280 chars |
-| `type` | work | leaves not fog/dropped/out-of-scope | `research` \| `prototype` \| `decide` \| `task` |
-| `mode` | work | same | `afk` (agent alone) \| `hitl` (with the user) |
-| `done_when` | work | `ready`/`done` leaves | ≤ 5 items: a sentence, or an item `cmd: npm test -- auth` (prefer runnable checks) |
-| `touches` | work | `ready` task leaves | system node ids the leaf changes |
+| `type` | work | leaves not fog/dropped/out-of-scope | a node type, which brings its workflow: `task`, `fix`, `research`, `prototype`, `decide`, `agent-review`, `human-review`, `docs`, or the project's own |
+| `stage`, `loops` | work | `vi stage` writes them | where the leaf stands, and why it went back |
+| `stages` | work | optional | this node's own workflow, instead of its type's (same shape as a node type's) |
+| `branch` | work | a parent whose leaves belong together | `feat/billing`: one branch for the group, which ends in a `human-review` leaf |
+| `pr` | work | `vi branch <id> pr` writes it | the pull request |
+| `stop` | work | optional | `true`: nobody works on it while the user is away |
+| `docs` | both | optional | the user's own documents it follows, e.g. `[docs/PLAN.md#phase-2]`; they stay the truth |
+| `done_when` | work | `ready`/`done` leaves (not `decide` or reviews) | ≤ 5 items: a sentence, or an item `cmd: npm test -- auth` (prefer runnable checks) |
+| `touches` | work | `ready` `task` and `fix` leaves | system node ids the leaf changes |
 | `edges` | both | optional | items with `to` and `kind`; system: `uses`, `reads-writes`, `emits`, `deploys-to`; work: `depends-on`, `informs` |
 | `level` | system | optional | `context` \| `container` \| `component` |
 | `code` | system | optional | globs this node owns, e.g. `[src/auth/**]` |
@@ -38,7 +46,8 @@ unique across both graphs (`backend-auth`, `auth-login`). Record ids
 | `tags` | both | optional | concern or lens tags |
 | `decisions`, `questions` | both | optional | record ids |
 | `owner` | work | optional | `human` \| `agent` |
-| `inferred` | both | optional | `true` while unconfirmed |
+| `inferred` | both | optional | `true`: your guess; the page shows it as unconfirmed until the user confirms |
+| `mode` | work | no longer needed | `afk` \| `hitl`: the stages say who works |
 
 The body (markdown, ≤ 4,000 chars, about a page) holds the details; keep the summary short.
 Edges stay inside one graph. An edge on a parent applies to all its descendants, and a node
@@ -57,7 +66,8 @@ Start new ideas as `fog` (title only) and add detail as it becomes known.
   (items with `key`, `label`, `detail`, `ratings`), `recommended` (an option key), `reason`,
   `research` (the notes behind the options; answering copies them into the decision), `importance`
   (`skim` \| `check` \| `decide-carefully` \| `your-call`), `blocking`, `deps`, `round`,
-  `source`. `answer` and `decision` are written for you: by the server when the user answers
+  `source`, `chapter` (a setup chapter's id), `deferred` (the user said "not sure yet": don't
+  ask again until it matters). `answer` and `decision` are written for you: by the server when the user answers
   on the page, by `vi answer` when they answer in the chat or the terminal.
 - **research**: `question` (≤ 300), `recheck_after` (a date; about 90 days, 30 for fast-moving
   topics), `sources` (items with `url`, `title`, `accessed`), `nodes`. Body: the summary, ≤ 1,500 chars.
@@ -66,7 +76,13 @@ Start new ideas as `fog` (title only) and add detail as it becomes known.
   `team` \| `public`), `team_size` (a number, at least 1), `parallel_agents` (a number),
   `data_sensitivity` (`none` \| `personal` \| `regulated`), `platforms` and `stack` (short
   words: `[web]`, `[typescript, react]`), `taste` and `constraints` (lists of short
-  sentences). Leave out what you don't know. Body: the vision.
+  sentences), `inferred` (the names of the fields you worked out yourself). Leave out what you
+  don't know. Body: the vision.
+- **chapter**: `id`, `title`, `order`, `status` (`open`, `covered`, `left-open`), `covers` (node
+  ids: your stages on them wait while it is open), `summary` (what was agreed, ≤ 1,500).
+- **node-type**: `id`, `title` (≤ 40), `summary`, `stages`: items with `id`, `title` (≤ 24),
+  `who` (`human` \| `agent`), `do` (instructions, ≤ 1,200), and optionally `on_fail` (this or an
+  earlier stage), `early: true` (may run before the node's dependencies are done), `skill`.
 
 Patch stamps `created` itself; don't send it.
 
@@ -131,10 +147,11 @@ Ops:
     create `id`, `enabled: false` and `decision: $d1` in the same patch. A
     `command_passes` detector runs only after the user approves its exact command on the
     page (`vi detect` says "needs approval" until then); nothing else can approve it.
-- `update` with `id` (or `kind: profile`, or `kind: workflow` / `concern` plus `id`): `set` (a value of `null` removes the field),
+  - `node-type`, `chapter`: `set` holds the whole file.
+- `update` with `id` (or `kind: profile`, or `kind: workflow` / `concern` / `node-type` / `chapter` plus `id`): `set` (a value of `null` removes the field),
   `unset` (field names), `add` / `remove` (list items), `body` (replaces the whole body).
 - `move`: `id`, `parent` (null = top level), optional `folder`; the node keeps its graph.
-- `delete`: `id` (plus `kind: workflow` or `concern` for a project file, which brings
+- `delete`: `id` (plus `kind` for a workflow, concern, node type or chapter, which brings
   back the shipped one); refused while it has children or is referenced. `cascade: true`
   deletes the subtree, drops the references and withdraws its open questions. Ask the
   user first.
@@ -150,7 +167,7 @@ op; other errors name a file and a rule. Common ones:
 | Rule | Fix |
 |---|---|
 | `missing-summary` | every node past `fog` needs a summary |
-| `missing-type-mode` | a work leaf past `fog` needs `type` and `mode` (also when a move leaves a parent childless) |
+| `missing-type` | a work leaf past `fog` needs a `type` (also when a move leaves a parent childless) |
 | `missing-done-when` / `missing-touches` | before `ready`: how to check it, and which system nodes it changes |
 | `summary-sentences` / `body-too-long` | shorten; move details to the body |
 | `work-cycle`, `depends-on-lineage` | a dependency loop, or a node depending on its own ancestor |

@@ -67,6 +67,8 @@ import { diskTree } from './tree.js';
  * @property {IndexedDoc | null} profile         project.md, if present and readable
  * @property {IndexedDoc[]} workflows            workflows/*.yaml, by file name
  * @property {IndexedDoc[]} concerns             concerns/*.yaml, by file name
+ * @property {IndexedDoc[]} nodeTypes            nodes/*.yaml, by file name (design §16.4)
+ * @property {IndexedDoc[]} chapters             chapters/*.yaml, by file name (design §16.3)
  * @property {IndexProblem[]} problems
  * @property {Tree} tree                         what it was read from
  */
@@ -75,6 +77,10 @@ export const NODE_FILE = 'node.md';
 export const PROFILE_FILE = 'project.md';
 export const WORKFLOWS_DIR = 'workflows';
 export const CONCERNS_DIR = 'concerns';
+export const NODE_TYPES_DIR = 'nodes';
+/** Review manuals, one per human-review node (design §16.6); read when they are shown. */
+export const REVIEWS_DIR = 'reviews';
+export const CHAPTERS_DIR = 'chapters';
 export const ARCHIVE_DIR = 'archive';
 
 /**
@@ -105,14 +111,14 @@ function readDoc(tree, rel, problems, { yaml = false } = {}) {
 export function buildIndex(visionDir, tree = diskTree(visionDir)) {
   /** @type {ProjectIndex} */
   const index = {
-    visionDir, nodes: new Map(), roots: { system: [], work: [] }, records: new Map(), archived: new Map(), profile: null, workflows: [], concerns: [], problems: [], tree,
+    visionDir, nodes: new Map(), roots: { system: [], work: [] }, records: new Map(), archived: new Map(), profile: null, workflows: [], concerns: [], nodeTypes: [], chapters: [], problems: [], tree,
   };
 
   if (tree.isFile(PROFILE_FILE)) {
     const doc = readDoc(tree, PROFILE_FILE, index.problems);
     if (doc) index.profile = { file: PROFILE_FILE, ...doc };
   }
-  for (const [dir, list] of /** @type {[string, IndexedDoc[]][]} */ ([[WORKFLOWS_DIR, index.workflows], [CONCERNS_DIR, index.concerns]])) {
+  for (const [dir, list] of /** @type {[string, IndexedDoc[]][]} */ ([[WORKFLOWS_DIR, index.workflows], [CONCERNS_DIR, index.concerns], [NODE_TYPES_DIR, index.nodeTypes], [CHAPTERS_DIR, index.chapters]])) {
     for (const name of tree.list(dir).filter((n) => n.endsWith('.yaml'))) {
       const file = `${dir}/${name}`;
       const doc = readDoc(tree, file, index.problems, { yaml: true });

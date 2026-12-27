@@ -334,7 +334,7 @@ rule, and a test fails if a rule has no case):
   - `missing-summary` (every status except fog).
   - `summary-sentences` (more than 2; a sentence ends with `.!?` followed by a capital
     letter or the end).
-  - `missing-type-mode` (a work leaf that isn't fog, dropped or out-of-scope).
+  - `missing-type` (a work leaf that isn't fog, dropped or out-of-scope).
   - `missing-done-when` (a ready or done work leaf).
   - `missing-touches` (a ready `task` leaf).
 - **References and edges:**

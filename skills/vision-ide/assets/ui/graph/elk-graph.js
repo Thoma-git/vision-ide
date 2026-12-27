@@ -20,6 +20,8 @@
 /** @typedef {{ width: number, height: number, nodes: Map<string, Box>, border: BorderNode[], routes: Route[] }} Layout */
 
 export const HEADER = 50;
+/** A node that shows whose turn it is has a line more. */
+export const TURN_HEIGHT = 74;
 export const STUB_HEIGHT = 26;
 const PAD = 14;
 
@@ -47,11 +49,11 @@ const drawnStubs = (view) => view.stubs.filter((s) => s.node !== view.root);
 
 /**
  * @param {View} view
- * @param {{ direction: 'RIGHT' | 'DOWN', widthOf: (id: string) => number }} options
+ * @param {{ direction: 'RIGHT' | 'DOWN', widthOf: (id: string) => number, heightOf?: (id: string) => number }} options
  *   `widthOf`: the width a node's header needs; also asked for a stub's `other`
  * @returns {any} an ELK graph
  */
-export function toElk(view, { direction, widthOf }) {
+export function toElk(view, { direction, widthOf, heightOf = () => HEADER }) {
   const root = { id: 'root', layoutOptions: { ...OPTIONS, 'elk.direction': direction }, children: /** @type {any[]} */ ([]), edges: /** @type {any[]} */ ([]) };
   /** @type {Map<string | null, any>} */
   const boxes = new Map([[null, root]]);
@@ -81,7 +83,7 @@ export function toElk(view, { direction, widthOf }) {
           'elk.nodeSize.minimum': direction === 'DOWN' ? `(${HEADER},${width})` : `(${width},${HEADER})`,
         },
       }
-      : { id: n.id, width, height: HEADER };
+      : { id: n.id, width, height: heightOf(n.id) };
     boxes.get(n.parent).children.push(box);
     boxes.set(n.id, box);
   }

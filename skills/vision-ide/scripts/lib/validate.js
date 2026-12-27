@@ -10,12 +10,14 @@
  * rule; add one there when you add a rule here.
  */
 import { basename } from 'node:path';
-import { ancestors } from './index.js';
+import { CHECK_TYPES, CODE_TYPES } from '../../assets/shared/graph.js';
+import { ancestors, descendants } from './index.js';
+import { nodeTypes } from './node-types.js';
 import { isNodeId, isRecordId, parseRecordFileName, recordKindOf } from './ids.js';
 import { shippedConcerns } from './concerns.js';
 import { GRAPH_RULES } from './detectors/graph-rules.js';
 import {
-  CONCERN, DETECTOR_PARAMS, DETECTOR_REGEX_PARAMS, DETECTOR_TYPES, NODE, PROFILE, RECORD_DIRS, SCHEMAS, SYSTEM_EDGE_KINDS, WORK_EDGE_KINDS, WORKFLOW,
+  CHAPTER, CONCERN, DETECTOR_PARAMS, DETECTOR_REGEX_PARAMS, DETECTOR_TYPES, NODE, NODE_TYPE, PROFILE, RECORD_DIRS, SCHEMAS, SYSTEM_EDGE_KINDS, WORK_EDGE_KINDS, WORKFLOW,
 } from './schema.js';
 import { checkSteps, effectiveWorkflows, SKILL_DIR } from './workflows.js';
 
@@ -199,6 +201,7 @@ export function validateIndex(index, { skillDir = SKILL_DIR } = {}) {
   checkProfile(index, issues);
   checkWorkflows(index, issues, skillDir);
   checkConcerns(index, issues, skillDir);
+  checkTypesAndChapters(index, issues);
 
   /** @param {Issue} a @param {Issue} b */
   const order = (a, b) => a.file.localeCompare(b.file) || a.rule.localeCompare(b.rule) || a.message.localeCompare(b.message);
@@ -255,22 +258,24 @@ function checkNode(index, node, issues) {
     error('summary-sentences', `summary has ${countSentences(summary)} sentences; keep it to ${LIMITS.summarySentences} and put details in the body`);
   }
 
-  if (graph === 'work' && isLeaf && status && !INACTIVE.has(status) && (!d.type || !d.mode)) {
-    error('missing-type-mode', `a ${status} work leaf needs both type (research, prototype, decide, task) and mode (afk, hitl)`);
+  const type = typeof d.type === 'string' ? d.type : '';
+  if (graph === 'work' && isLeaf && status && !INACTIVE.has(status) && !type) {
+    error('missing-type', `a ${status} work leaf needs a type: ${Object.keys(nodeTypes(index)).join(', ')}`);
   }
-  if (graph === 'work' && isLeaf && (status === 'ready' || status === 'done') && !hasItems(d.done_when)) {
+  if (graph === 'work' && isLeaf && (status === 'ready' || status === 'done') && !hasItems(d.done_when) && !CHECK_TYPES.has(type)) {
     error('missing-done-when', `a ${status} work leaf needs done_when: how to check that it is finished`);
   }
-  if (graph === 'work' && isLeaf && status === 'ready' && d.type === 'task' && !hasItems(d.touches)) {
-    error('missing-touches', 'a ready task leaf needs touches: the system nodes it changes');
+  if (graph === 'work' && isLeaf && status === 'ready' && CODE_TYPES.has(type) && !hasItems(d.touches)) {
+    error('missing-touches', `a ready ${type} leaf needs touches: the system nodes it changes`);
   }
+  if (graph === 'work') checkFlow(index, node, error, warn);
 
   if (!isLeaf && hasItems(d.done_when)) warn('parent-done-when', 'done_when on a parent is never checked; only leaves are executed');
   if (!isLeaf && status === 'ready') warn('parent-ready', 'a parent cannot be executed; mark its leaves ready instead');
   if (graph === 'work' && isLeaf && Array.isArray(d.touches) && d.touches.length > LIMITS.wideLeafTouches) {
     warn('wide-leaf', `touches ${d.touches.length} system nodes; consider splitting the leaf (more than ${LIMITS.wideLeafTouches} is a lot for one session)`);
   }
-  if (graph === 'work' && isLeaf && d.type === 'task' && (status === 'ready' || status === 'done') && hasItems(d.done_when)
+  if (graph === 'work' && isLeaf && CODE_TYPES.has(type) && (status === 'ready' || status === 'done') && hasItems(d.done_when)
     && !d.done_when.some((c) => isMap(c) && typeof c.cmd === 'string')) {
     warn('no-runnable-check', 'done_when has no runnable check ({cmd: "…"}), so "done" can only be judged, not verified');
   }
@@ -286,6 +291,62 @@ function checkNode(index, node, issues) {
   }
   checkRecordRefs(index, d.decisions, 'decision', 'decisions', error);
   checkRecordRefs(index, d.questions, 'question', 'questions', error);
+}
+
+/**
+ * A node's workflow and its branch group (design §16.4, §16.5).
+ * @param {ProjectIndex} index
+ * @param {IndexedNode} node
+ * @param {(rule: string, message: string) => void} error
+ * @param {(rule: string, message: string) => void} warn
+ */
+function checkFlow(index, node, error, warn) {
+  const d = node.data;
+  const types = nodeTypes(index);
+  if (typeof d.type === 'string' && isNodeId(d.type) && !types[d.type]) {
+    error('unknown-type', `type "${d.type}" is not a node type; use one of ${Object.keys(types).join(', ')}, or create it (kind: node-type)`);
+  }
+  if (hasItems(d.stages)) checkStages(d.stages, error);
+  const stages = hasItems(d.stages) ? d.stages.filter(isMap) : types[String(d.type)]?.stages ?? [];
+  if (typeof d.stage === 'string' && stages.length && !stages.some((s) => s.id === d.stage)) {
+    error('unknown-stage', `stage "${d.stage}" is not in this node's workflow (${stages.map((s) => String(s.id)).join(', ')})`);
+  }
+  if (typeof d.branch !== 'string') return;
+  if (!/^(?!-)(?!.*(\.\.|\/\/|@\{|\.lock$|[/.]$))[A-Za-z0-9._/-]+$/.test(d.branch) || ['main', 'master', 'HEAD'].includes(d.branch)) {
+    error('bad-branch', `branch "${d.branch}" can't be used: give a new branch name like "feat/billing", never the main branch`);
+  }
+  if (node.children.length === 0) error('branch-on-leaf', 'a branch belongs to a group of related nodes, not to one node: set it on their parent');
+  else if (!descendants(index, node.id).some((n) => index.nodes.get(n)?.data.type === 'human-review')) {
+    warn('branch-without-review', 'a branch ends in a human review: add a human-review node that depends on the others');
+  }
+  const above = ancestors(index, node.id).find((a) => index.nodes.get(a)?.data.branch);
+  if (above) error('nested-branch', `"${above}" above it already has a branch; a node belongs to one branch`);
+}
+
+/** @param {unknown} list @param {(rule: string, message: string) => void} error */
+function checkStages(list, error) {
+  if (!Array.isArray(list)) return;
+  const ids = list.filter(isMap).map((s) => s.id);
+  list.forEach((s, i) => {
+    if (!isMap(s)) return;
+    if (ids.indexOf(s.id) !== i) error('duplicate-stage', `stage id "${String(s.id)}" appears twice`);
+    if (s.on_fail === undefined || s.on_fail === null) return;
+    const to = ids.indexOf(s.on_fail);
+    if (to === -1 || to > i) error('bad-on-fail', `stage "${String(s.id)}": on_fail "${String(s.on_fail)}" must be this stage or an earlier one`);
+  });
+}
+
+/** Node types and setup chapters (design §16.3, §16.4). @param {ProjectIndex} index @param {Issue[]} issues */
+function checkTypesAndChapters(index, issues) {
+  for (const [docs, schema] of /** @type {const} */ ([[index.nodeTypes, NODE_TYPE], [index.chapters, CHAPTER]])) {
+    for (const doc of docs) {
+      const error = reporter(issues, doc.file);
+      checkFields(doc.data, schema.fields, '', error);
+      if (typeof doc.data.id === 'string' && basename(doc.file) !== `${doc.data.id}.yaml`) error('filename-mismatch', `the file must be named after its id: ${doc.data.id}.yaml`);
+      if (schema === NODE_TYPE) checkStages(doc.data.stages, error);
+      else if (Array.isArray(doc.data.covers)) doc.data.covers.forEach((n, i) => checkNodeRef(index, n, `covers[${i}]`, error));
+    }
+  }
 }
 
 /**
@@ -495,6 +556,7 @@ function checkRecord(index, record, issues) {
     checkRecordRefs(index, d.deps, 'question', 'deps', error);
     checkRecordRefs(index, d.research, 'research', 'research', error);
     checkRecordRef(index, d.decision, 'decision', 'decision', error);
+    if (typeof d.chapter === 'string' && !index.chapters.some((c) => c.data.id === d.chapter)) error('dangling-ref', `chapter "${d.chapter}": there is no such chapter`);
     if (d.status === 'answered' && (!d.decision || !isMap(d.answer))) {
       error('answered-without-decision', 'an answered question needs its answer and the decision it produced');
     }
@@ -555,6 +617,9 @@ function checkProfile(index, issues) {
   }
   const error = reporter(issues, index.profile.file);
   checkFields(index.profile.data, PROFILE.fields, '', error);
+  for (const f of Array.isArray(index.profile.data.inferred) ? index.profile.data.inferred : []) {
+    if (f === 'inferred' || !(f in PROFILE.fields)) error('bad-inferred', `inferred "${String(f)}" is not a profile field`);
+  }
   checkBody(index.profile.body, PROFILE.bodyMax, error);
 }
 

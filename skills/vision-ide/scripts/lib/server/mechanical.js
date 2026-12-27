@@ -21,10 +21,17 @@ import { appendFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { concernCommands, writeApprovals } from '../approvals.js';
 import { defaultRevisit, loadConcerns } from '../concerns.js';
-import { buildIndex } from '../index.js';
+import { buildIndex, descendants } from '../index.js';
+import { PROFILE } from '../schema.js';
 import { isNodeId, slugify } from '../ids.js';
 import { applyPatchWith } from '../patch.js';
 import { describeRevisit } from '../revisit.js';
+import { checkSettings, readAway, startAway, writeAway } from '../away.js';
+import { markIssues, readIssues } from '../issues.js';
+import { loadModel } from '../model.js';
+import { nodeTypes, shippedNodeTypes } from '../node-types.js';
+import { carryStage, doneOp, failOp } from '../stages.js';
+import { stagesOf, turnOf } from '../../../assets/shared/flow.js';
 
 /** @typedef {import('./events.js').EventInput} EventInput */
 /** @typedef {import('../index.js').ProjectIndex} ProjectIndex */
@@ -41,7 +48,9 @@ import { describeRevisit } from '../revisit.js';
 export const SIGNALS_FILE = 'signals.jsonl';
 
 /** The event types that change files through patch. */
-export const PATCH_TYPES = new Set(['answer', 'accept-suggestion', 'decline-suggestion', 'node-create', 'node-move', 'node-rename', 'node-edit']);
+export const PATCH_TYPES = new Set([
+  'review-approve', 'review-reject', 'node-confirm', 'node-stop', 'node-stages', 'node-type-save', 'node-type-reset', 'question-later', 'profile-set', 'profile-confirm',
+  'answer', 'accept-suggestion', 'decline-suggestion', 'node-create', 'node-move', 'node-rename', 'node-edit']);
 
 class EventError extends Error {
   /** @param {string} rule @param {string} message */
@@ -102,6 +111,21 @@ export async function applyEvents(visionDir, events, { now = new Date(), lockTim
       }
     });
   }
+  /** @type {(() => void)[]} what to write once every event is known to be good */
+  const later = [];
+  events.forEach((e, i) => {
+    const plan = DIRECT[e.type];
+    if (!plan) return;
+    try {
+      if (!page) throw bad(`${e.type} is for the page; from the command line use vision-ide issues or vision-ide away`);
+      const { write, summary } = plan(visionDir, e);
+      later.push(write);
+      effects[i].summary = summary;
+    } catch (err) {
+      if (!(err instanceof EventError)) throw err;
+      errors.push({ event: i + 1, rule: err.rule, message: err.message });
+    }
+  });
   if (errors.length) return failed(events, errors);
 
   let changed = false;
@@ -131,6 +155,8 @@ export async function applyEvents(visionDir, events, { now = new Date(), lockTim
       if (effect.result) effects[i].result = Object.fromEntries(Object.entries(effect.result).map(([k, v]) => [k, fill(v)]));
     });
   }
+  for (const write of later) write();
+  if (later.length) changed = true;
   if (signals.length) appendFileSync(join(visionDir, SIGNALS_FILE), signals.map((s) => `${JSON.stringify(s)}\n`).join(''));
   if (approvals.length) {
     writeApprovals(visionDir, approvals, now);
@@ -240,6 +266,62 @@ function text(p, key) {
   return v.trim();
 }
 
+/**
+ * Events that change a file of their own instead of the plan: issues.json, runtime/away.json.
+ * @type {Record<string, (visionDir: string, e: EventInput) => { write: () => void, summary: string }>}
+ */
+const DIRECT = {
+  'issue-dismiss': (visionDir, e) => {
+    const { ids } = payload(e, ['ids']);
+    const known = readIssues(visionDir);
+    if (!Array.isArray(ids) || !ids.length || !ids.every((id) => known.some((k) => k.id === id))) throw bad('payload.ids lists the issues to dismiss');
+    return { write: () => void markIssues(visionDir, ids, { status: 'dismissed' }), summary: `dismissed ${ids.length} issue${ids.length === 1 ? '' : 's'}` };
+  },
+  'away-start': (visionDir, e) => {
+    const checked = checkSettings(e.payload ?? {});
+    if ('error' in checked) throw bad(checked.error);
+    return { write: () => writeAway(visionDir, startAway(readAway(visionDir), checked.settings)), summary: 'the user switched on "Work while I\'m away"' };
+  },
+  'away-stop': (visionDir) => ({
+    write: () => writeAway(visionDir, { ...readAway(visionDir), on: false, ended: new Date().toISOString(), reason: 'you are back', paused_until: null }),
+    summary: 'the user is back: finish the step you are on, then stop',
+  }),
+  'away-settings': (visionDir, e) => {
+    const checked = checkSettings(e.payload ?? {});
+    if ('error' in checked) throw bad(checked.error);
+    const away = readAway(visionDir);
+    return { write: () => writeAway(visionDir, { ...away, settings: { ...away.settings, ...checked.settings } }), summary: 'changed the settings for working while the user is away' };
+  },
+};
+
+/** @param {ProjectIndex} index @param {EventInput} e a human review whose turn it is */
+function openReview(index, e) {
+  const id = nodeOf(e);
+  if (index.nodes.get(id)?.data.type !== 'human-review') throw bad(`"${id}" is not a human review`);
+  const turn = turnOf(loadModel(index), id);
+  if (turn.who !== 'you' || turn.stages[turn.at]?.who !== 'human') throw new EventError('not-open', `the review of "${id}" isn't waiting for you now`);
+  return { id, turn };
+}
+
+/**
+ * Nodes that stood at a stage that a changed workflow no longer has.
+ * @param {ProjectIndex} index @param {string} type @param {import('../stages.js').Stage[]} after @returns {Data[]}
+ */
+function carryOps(index, type, after) {
+  const before = nodeTypes(index)[type]?.stages ?? [];
+  return [...index.nodes.values()].flatMap((n) => {
+    if (n.data.type !== type || (Array.isArray(n.data.stages) && n.data.stages.length)) return [];
+    const stage = carryStage(n.data.stage, before, after);
+    return stage ? [{ op: 'update', id: n.id, set: { stage } }] : [];
+  });
+}
+
+/** @param {unknown} v @returns {any[]} */
+function stageList(v) {
+  if (!Array.isArray(v) || !v.length || !v.every(isMap)) throw bad('a workflow needs at least one stage');
+  return v;
+}
+
 // ---- builders -------------------------------------------------------------------------
 
 /** @type {Record<string, (index: ProjectIndex, e: EventInput, ref: string, ctx: Context) => Built>} */
@@ -247,6 +329,75 @@ const BUILDERS = {
   answer: (index, e, ref, ctx) => answer(index, e, ref, ctx, undefined),
   'accept-suggestion': (index, e, ref, ctx) => answer(index, e, ref, ctx, 'accept'),
   'decline-suggestion': (index, e, ref, ctx) => answer(index, e, ref, ctx, 'decline'),
+
+  'review-approve': (index, e) => {
+    payload(e, []);
+    const { id, turn } = openReview(index, e);
+    return { ops: [doneOp(id, turn).op], summary: `approved the review ${id}` };
+  },
+  'review-reject': (index, e, _ref, ctx) => {
+    const why = text(payload(e, ['why']), 'why');
+    const { id, turn } = openReview(index, e);
+    return { ops: [failOp(id, index.nodes.get(id)?.data ?? {}, turn, why, turn.stages[0].id, new Date(ctx.at)).op], summary: `the review ${id} found something wrong` };
+  },
+  'node-confirm': (index, e) => {
+    const id = nodeOf(e);
+    const { deep } = payload(e, ['deep']);
+    if (!index.nodes.has(id)) throw new EventError('not-found', `there is no node "${id}"`);
+    const ids = [id, ...(deep === true ? descendants(index, id) : [])].filter((n) => index.nodes.get(n)?.data.inferred === true);
+    return { ops: ids.map((n) => ({ op: 'update', id: n, unset: ['inferred'] })), summary: `confirmed ${ids.length === 1 ? ids[0] : `${ids.length} nodes under ${id}`}` };
+  },
+  'node-stop': (_index, e) => {
+    const id = nodeOf(e);
+    const { stop } = payload(e, ['stop']);
+    if (typeof stop !== 'boolean') throw bad('payload.stop is true or false');
+    return { ops: [{ op: 'update', id, ...(stop ? { set: { stop: true } } : { unset: ['stop'] }) }], summary: `${stop ? 'made' : 'no longer'} ${id} a stop point` };
+  },
+  'node-stages': (index, e) => {
+    const id = nodeOf(e);
+    const { stages } = payload(e, ['stages']);
+    const node = index.nodes.get(id);
+    if (!node) throw new EventError('not-found', `there is no node "${id}"`);
+    const after = stages === null ? nodeTypes(index)[String(node.data.type)]?.stages ?? [] : stageList(stages);
+    const stage = carryStage(node.data.stage, stagesOf(loadModel(index), id), after);
+    return { ops: [{ op: 'update', id, set: { stages: stages === null ? null : after, ...(stage ? { stage } : {}) } }], summary: stages === null ? `${id} follows its type's workflow again` : `gave ${id} a workflow of its own` };
+  },
+  'node-type-save': (index, e) => {
+    const { type } = payload(e, ['type']);
+    if (!isMap(type) || !isNodeId(type.id)) throw bad('payload.type needs an id (a-z, 0-9 and single hyphens)');
+    const id = String(type.id);
+    const { id: _id, ...set } = type;
+    const stages = stageList(type.stages);
+    const known = index.nodeTypes.some((t) => t.data.id === id);
+    return {
+      ops: [known ? { op: 'update', kind: 'node-type', id, set } : { op: 'create', kind: 'node-type', set: { id, ...set } }, ...carryOps(index, id, stages)],
+      summary: `changed the workflow of the node type ${id}: ${stages.map((s) => String(s.title)).join(' → ')}`,
+    };
+  },
+  'node-type-reset': (index, e) => {
+    const { id } = payload(e, ['id']);
+    if (!index.nodeTypes.some((t) => t.data.id === id)) throw new EventError('not-found', `this project has no node type "${String(id)}" of its own`);
+    const shipped = shippedNodeTypes().find((t) => t.id === id);
+    return { ops: [{ op: 'delete', kind: 'node-type', id }, ...(shipped ? carryOps(index, shipped.id, shipped.stages) : [])], summary: shipped ? `reset the node type ${id}` : `deleted the node type ${String(id)}` };
+  },
+  'question-later': (index, e) => {
+    const { question } = payload(e, ['question']);
+    const q = index.records.get(String(question));
+    if (q?.kind !== 'question' || q.data.status !== 'open') throw new EventError('not-open', `there is no open question "${String(question)}"`);
+    return { ops: [{ op: 'update', id: q.id, set: { deferred: true } }], summary: `not sure yet about ${q.id}` };
+  },
+  'profile-set': (index, e) => {
+    const { field, value } = payload(e, ['field', 'value']);
+    if (typeof field !== 'string' || field === 'inferred' || !Object.hasOwn(PROFILE.fields, field)) throw bad('payload.field is a profile field');
+    const inferred = (Array.isArray(index.profile?.data.inferred) ? index.profile.data.inferred : []).filter((f) => f !== field);
+    const set = { [field]: value ?? null, inferred: inferred.length ? inferred : null };
+    return { ops: [index.profile ? { op: 'update', kind: 'profile', set } : { op: 'create', kind: 'profile', set: { [field]: value } }], summary: `set ${field} to ${JSON.stringify(value)}` };
+  },
+  'profile-confirm': (index, e) => {
+    payload(e, []);
+    if (!index.profile) throw new EventError('not-found', 'there is no profile yet');
+    return { ops: [{ op: 'update', kind: 'profile', set: { inferred: null } }], summary: 'confirmed the profile' };
+  },
 
   'node-create': (index, e, ref, ctx) => {
     const p = payload(e, ['title', 'parent', 'graph', 'id']);

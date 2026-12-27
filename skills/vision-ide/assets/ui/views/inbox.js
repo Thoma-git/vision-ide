@@ -5,6 +5,8 @@
  * the concern engine are cards with accept and decline, the risk of skipping and what
  * brings a "no" back (G28).
  *
+ * Below them are the issues that aren't in the work graph yet (VISION §19 H4).
+ *
  * A card stays the same element while its question doesn't change, so a change of other
  * files never loses a half-written answer.
  */
@@ -22,6 +24,11 @@ const IMPORTANCE = /** @type {Record<string, string>} */ ({ skim: 'Skim', check:
 /** Rating axes; `up`: higher is better. */
 const AXES = /** @type {const} */ ([['ux', 'UX', true], ['correctness', 'Correctness', true], ['risk', 'Risk', false], ['cost', 'Cost', false]]);
 const OWN = '\u0000own';
+const YOU_DECIDE = '\u0000you-decide';
+const NOT_SURE = '\u0000not-sure';
+const SOURCES = /** @type {Record<string, string>} */ ({ github: 'GitHub', docs: 'Your documents', code: 'Comments in the code', agent: 'Found by the agent' });
+/** Issues shown per source before the rest is folded away. */
+const FIRST = 15;
 
 /** @param {unknown} v @returns {any[]} */
 const list = (v) => (Array.isArray(v) ? v : []);
@@ -42,9 +49,10 @@ function chips(ratings) {
 export class InboxView {
   /**
    * @param {HTMLElement} box
-   * @param {{ onNode: (id: string) => void, send: (events: Event[]) => Promise<void> }} options  `send` throws an Error with a message for the user
+   * @param {{ onNode: (id: string) => void, send: (events: Event[]) => Promise<void>, checkIssues: () => Promise<{ added: number, notes: string[] }> }} options  `send` throws an Error with a message for the user
    */
-  constructor(box, { onNode, send }) {
+  constructor(box, { onNode, send, checkIssues }) {
+    this.checkIssues = checkIssues;
     this.onNode = onNode;
     this.post = send;
     /** @type {Digest | null} */
@@ -61,7 +69,11 @@ export class InboxView {
     this.button = /** @type {HTMLButtonElement} */ (el('button', { type: 'submit' }));
     this.bar = el('div', { class: 'inbox-bar' }, this.error, this.recommend, this.button);
     this.form = el('form', { novalidate: '' }, this.list, this.bar);
-    box.append(this.status, this.form);
+    this.reviews = el('div');
+    this.issues = el('section', { 'aria-label': 'New issues' });
+    this.issueNote = el('p', { class: 'muted', role: 'status' });
+    this.issuesShown = '';
+    box.append(this.reviews, el('h3', { class: 'part' }, 'Questions for you'), this.status, this.form, this.issues);
     this.form.addEventListener('submit', (ev) => {
       ev.preventDefault();
       this.send();
@@ -77,7 +89,9 @@ export class InboxView {
   setDigest(d) {
     this.digest = d;
     for (const id of this.sent) if (d.records.get(id)?.data.status !== 'open') this.sent.delete(id);
-    const order = inboxOrder([...d.records.values()].filter((r) => !this.sent.has(r.id)));
+    this.showReviews(d);
+    this.showIssues(d);
+    const order = inboxOrder([...d.records.values()].filter((r) => !this.sent.has(r.id)), d.setup.chapters);
     /** @type {Map<string, Card>} */
     const cards = new Map();
     /** @param {string} title @param {StateRecord[]} questions @returns {HTMLElement[]} */
@@ -87,7 +101,8 @@ export class InboxView {
       return card.element;
     })] : []);
     const wanted = [
-      ...group('Blocking', order.blocking), ...group('Not blocking', order.open), ...group('Waiting for another answer', order.later),
+      ...order.setup.flatMap((c) => group(`Setup: ${c.title}`, c.questions)),
+      ...group('Blocking', order.blocking), ...group('Not blocking', order.open), ...group('Waiting for another answer', order.later), ...group('Not sure yet', order.unsure),
     ];
     this.cards = cards;
     // Put them in order without touching a card that is in place: moving it loses the focus.
@@ -100,6 +115,69 @@ export class InboxView {
     if (!cards.size) this.list.replaceChildren(el('p', { class: 'muted' }, 'No open questions.'));
     this.bar.hidden = cards.size === 0;
     this.count();
+  }
+
+  /** Reviews are not questions, but they wait for the user just as much. @param {Digest} d */
+  showReviews(d) {
+    const open = [...d.turns.you].filter((id) => d.nodes.get(id)?.data.type === 'human-review');
+    this.waiting = open.length;
+    this.reviews.replaceChildren(...(open.length ? [el('h3', { class: 'part' }, 'Ready for your review'), el('ul', { class: 'issues' }, ...open.map((id) => {
+      const b = el('button', { type: 'button', class: 'plain' }, 'Open the manual');
+      b.addEventListener('click', () => this.onNode(id));
+      return el('li', {}, el('span', {}, titleOf(d, id)), el('span', { class: 'from' }, String(d.nodes.get(id)?.data.summary ?? '')), b);
+    }))] : []));
+  }
+
+  /** @param {Digest} d */
+  showIssues(d) {
+    const { issues } = d.setup;
+    const key = JSON.stringify(issues);
+    if (key === this.issuesShown) return;
+    this.issuesShown = key;
+    const opened = new Set([...this.issues.querySelectorAll('details[open]')].map((x) => x.getAttribute('data-id')));
+    /** @param {string} text @param {() => Promise<string>} act */
+    const button = (text, act) => {
+      const b = /** @type {HTMLButtonElement} */ (el('button', { type: 'button', class: 'plain' }, text));
+      b.addEventListener('click', async () => {
+        b.disabled = true;
+        try {
+          this.issueNote.textContent = await act();
+        } catch (err) {
+          this.issueNote.textContent = err instanceof Error ? err.message : String(err);
+        }
+        b.disabled = false;
+      });
+      return b;
+    };
+    /** @type {Map<string, import('../digest.js').Issue[]>} */
+    const by = new Map();
+    for (const i of issues) by.set(i.source, [...(by.get(i.source) ?? []), i]);
+    const line = (/** @type {import('../digest.js').Issue} */ i) => el('li', { 'data-issue': i.id },
+      i.url && /^https?:\/\//.test(i.url) ? el('a', { href: i.url, target: '_blank', rel: 'noopener noreferrer' }, i.title) : el('span', {}, i.title),
+      el('span', { class: 'from' }, [i.file ? `${i.file}${i.line ? `:${i.line}` : ''}` : '', i.detail ?? ''].filter(Boolean).join(' · ')),
+      button('Dismiss', async () => {
+        await this.post([{ type: 'issue-dismiss', payload: { ids: [i.id] } }]);
+        return `Dismissed “${i.title}”. It won't come back.`;
+      }));
+    this.issues.replaceChildren(
+      el('h3', { class: 'part' }, `New issues${issues.length ? ` (${issues.length})` : ''}`),
+      el('p', { class: 'muted' }, issues.length ? 'Found in your project and not in the work graph yet. Nothing is changed where they come from.' : 'Everything found so far is in the work graph or dismissed.'),
+      el('div', { class: 'actions' },
+        button('Check for new issues', async () => {
+          this.issueNote.textContent = 'Looking…';
+          const { added, notes } = await this.checkIssues();
+          return [added ? `${plural(added, 'new issue')}; the agent weaves ${added === 1 ? 'it' : 'them'} into the work graph.` : 'Nothing new.', ...notes].join(' ');
+        }),
+        ...(issues.length ? [button('Put them into the work graph', async () => {
+          await this.post([{ type: 'chat', payload: { text: 'Please weave the new issues from the Inbox into the work graph.' } }]);
+          return 'Asked the agent.';
+        })] : [])),
+      this.issueNote,
+      ...[...by].flatMap(([source, list]) => {
+        const rest = list.slice(FIRST);
+        return [el('h3', {}, `${SOURCES[source] ?? source} (${list.length})`), el('ul', { class: 'issues' }, ...list.slice(0, FIRST).map(line)),
+          ...(rest.length ? [el('details', { 'data-id': source, ...(opened.has(source) ? { open: '' } : {}) }, el('summary', {}, `${rest.length} more`), el('ul', { class: 'issues' }, ...rest.map(line)))] : [])];
+      }));
   }
 
   /** The card for a question, kept while what it shows is the same. @param {Digest} d @param {StateRecord} q @returns {Card} */
@@ -142,11 +220,14 @@ export class InboxView {
     const back = el('p', { class: 'back' }, 'Comes back ', when, ' ', date);
     const own = given.length || concern !== null
       ? [choice(OWN, concern === null ? 'None of these: in my own words' : 'Something else: tell the agent')] : [];
+    // Two ways out that are always fair (VISION §19 H5). A free-text question offers them too.
+    const outs = concern === null ? [choice(YOU_DECIDE, 'You decide'), ...(data.deferred === true ? [] : [choice(NOT_SURE, 'Not sure yet: ask me again when it matters')])] : [];
+    if (concern === null && !own.length) own.push(choice(OWN, 'In my own words'));
     const update = () => {
       const p = picked();
-      const words = p === OWN || !radios.length;
+      const words = p === OWN || p === undefined;
       note.placeholder = words ? 'In your own words' : p === 'decline' && concern !== null ? 'Why not? (optional; quoted when it comes back)' : 'Add a note (optional)';
-      note.hidden = radios.length > 0 && p === undefined;
+      note.hidden = p === NOT_SURE || (p === undefined && (given.length > 0 || concern !== null));
       back.hidden = !(concern !== null && p === 'decline');
       date.hidden = when.value !== 'date';
     };
@@ -169,10 +250,15 @@ export class InboxView {
       ...options.map((o) => choice(String(o?.key),
         el('strong', {}, String(o?.label ?? o?.key)), ...(o?.key === data.recommended ? [el('span', { class: 'recommended' }, 'Recommended')] : []),
         ...(o?.detail ? [el('span', { class: 'detail' }, String(o.detail))] : []), ...chips(o?.ratings))),
-      ...own,
+      ...own, ...outs,
       ...(data.reason ? [el('p', { class: 'why' }, `${data.recommended ? 'Why the recommendation: ' : ''}${data.reason}`)] : []),
       back, note,
       ...(facts?.sources.length ? [el('details', {}, el('summary', {}, plural(facts.sources.length, 'source')), renderMarkdown(facts.sources.map((s) => `- ${s}`).join('\n')))] : []));
+    note.addEventListener('input', () => {
+      // Without options there is only your own answer: typing is choosing it.
+      const mine = radios.find((r) => r.value === OWN);
+      if (mine && picked() === undefined && note.value.trim()) mine.checked = true;
+    });
     element.addEventListener('input', update);
     update();
 
@@ -186,8 +272,10 @@ export class InboxView {
       event: () => {
         const p = picked();
         const text = note.value.trim();
-        if (p === undefined && (radios.length || !text)) return null;
-        if ((p === OWN || p === undefined) && !text) return { problem: 'write your answer' };
+        if (p === undefined) return null;
+        if (p === NOT_SURE) return { type: 'question-later', payload: { question: q.id } };
+        if (p === YOU_DECIDE) return { type: 'answer', payload: { question: q.id, ...(data.recommended ? { option: data.recommended } : {}), note: `You decide.${text ? ` ${text}` : ''}` } };
+        if (p === OWN && !text) return { problem: 'write your answer' };
         const noted = text ? { note: text } : {};
         // Free text isn't a verdict on a concern: the agent reads it, and the question stays open.
         if (concern !== null && p === OWN) return { type: 'chat', ...(node ? { node: node.id } : {}), payload: { text: `About the suggestion “${legend}” (${q.id}): ${text}` } };
@@ -197,7 +285,7 @@ export class InboxView {
           const revisit = when.value === 'never' ? { revisit: null } : when.value === 'date' ? { revisit: { date: date.value } } : {};
           return { type: 'decline-suggestion', payload: { question: q.id, ...noted, ...revisit } };
         }
-        return { type: 'answer', payload: { question: q.id, ...(p !== undefined && p !== OWN ? { option: p } : {}), ...noted } };
+        return { type: 'answer', payload: { question: q.id, ...(p !== OWN ? { option: p } : {}), ...noted } };
       },
     };
   }
@@ -226,7 +314,7 @@ export class InboxView {
         c.element.focus();
         return;
       }
-      if (e.type === 'chat') c.element.dataset.told = 'true'; // its question stays open
+      if (e.type === 'chat' || e.type === 'question-later') c.element.dataset.told = 'true'; // its question stays open
       else answered.push(id);
       events.push({ ...e, batch });
     }

@@ -3,12 +3,13 @@
  * The system map and the work graph (design §10): one level at a time, drilled into with
  * the breadcrumb as the way back, or opened in place.
  *
- * The work graph also folds strictly sequential steps into one block, and marks what can
- * start now and the critical path (G4).
+ * The work graph also folds strictly sequential steps into one block, marks the critical
+ * path (G4), and shows on every node whose turn it is (VISION §19 H9).
  *
  * state → makeModel → liftView, foldChains (shared/) → ELK in a Web Worker → SVG (graph/draw.js).
  */
 import { foldChains } from '../../shared/chains.js';
+import { hasFlow, turnOf } from '../../shared/flow.js';
 import { criticalEdges } from '../../shared/frontier.js';
 import { lineage } from '../../shared/graph.js';
 import { liftView } from '../../shared/lift.js';
@@ -17,7 +18,7 @@ import { displayStatus, isFinished, statusCounts } from '../../shared/rollup.js'
 import { plural, titleOf, words } from '../digest.js';
 import { el } from '../dom.js';
 import { Drawing, headerWidth } from '../graph/draw.js';
-import { readLayout, toElk } from '../graph/elk-graph.js';
+import { HEADER, readLayout, toElk, TURN_HEIGHT } from '../graph/elk-graph.js';
 
 /** @typedef {import('../../shared/graph.js').Model} Model */
 /** @typedef {import('../../shared/graph.js').Edge} Edge */
@@ -56,8 +57,10 @@ export class GraphView {
     this.expanded = new Set();
     /** @type {Set<string>} chains (`chain:<first step>`) shown step by step */
     this.openChains = new Set();
-    /** @type {Set<string>} work leaves that can start now */
-    this.ready = new Set();
+    /** @type {{ you: Set<string>, agent: Set<string> }} the leaves waiting for someone */
+    this.turns = { you: new Set(), agent: new Set() };
+    /** @type {Set<'you' | 'agent'>} which of them stay bright; none: everything does */
+    this.only = new Set();
     /** @type {Set<string>} */
     this.critical = new Set();
     /** @type {Set<Edge>} */
@@ -68,12 +71,17 @@ export class GraphView {
     this.linked = new Set();
     /** @type {Set<string> | null} the nodes of the chosen lens */
     this.lens = null;
-    for (const name of ['ready', 'critical']) {
+    for (const name of /** @type {const} */ (['you', 'agent', 'critical'])) {
       const button = byId(`toggle-${name}`);
       button.addEventListener('click', () => {
         const on = button.getAttribute('aria-pressed') !== 'true';
         button.setAttribute('aria-pressed', String(on));
-        byId('graph-canvas').classList.toggle(`show-${name}`, on);
+        if (name === 'critical') byId('graph-canvas').classList.toggle('show-critical', on);
+        else {
+          if (on) this.only.add(name);
+          else this.only.delete(name);
+          this.mark();
+        }
       });
     }
     this.request = 0;
@@ -109,10 +117,11 @@ export class GraphView {
   setDigest(digest) {
     this.digest = digest;
     this.model = digest.model;
-    this.ready = digest.ready;
+    this.turns = digest.turns;
     this.critical = new Set(digest.criticalPath);
     this.criticalEdges = criticalEdges(digest.model, digest.criticalPath);
-    byId('toggle-ready').textContent = `Can start now (${this.ready.size})`;
+    byId('toggle-you').textContent = `Needs you (${this.turns.you.size})`;
+    byId('toggle-agent').textContent = `Agent can do now (${this.turns.agent.size})`;
     byId('toggle-critical').textContent = `Critical path (${this.critical.size})`;
     this.render();
   }
@@ -145,6 +154,9 @@ export class GraphView {
     };
     this.drawing.mark('linked', holds(this.linked));
     this.drawing.mark('in-lens', holds(this.lens ?? new Set()));
+    const only = this.graph === 'work' ? [...this.only] : [];
+    byId('graph-canvas').classList.toggle('only-on', only.length > 0);
+    this.drawing.mark('in-only', holds(new Set(only.flatMap((who) => [...this.turns[who]]))));
   }
 
   /** The block that holds a step, when its chain is folded. @param {string | null} id @returns {string | null} */
@@ -176,14 +188,33 @@ export class GraphView {
     const parts = model.nodes.get(id)?.children.length ?? 0;
     const status = displayStatus(model, id);
     const expanded = parts > 0 && this.expanded.has(id);
-    const can = this.under(this.ready, id);
-    const meta = [status, ...(parts ? [plural(parts, 'part')] : []), ...(parts && can ? [`${can} can start`] : []), ...this.asked([id])].join(' · ');
+    const data = model.nodes.get(id)?.data ?? {};
+    const unconfirmed = data.inferred === true;
+    const meta = [status, ...(parts ? [plural(parts, 'part')] : []), ...(unconfirmed ? ['unconfirmed'] : []), ...(data.stop === true ? ['stop point'] : []),
+      ...(typeof data.branch === 'string' ? [data.branch] : []), ...this.asked([id])].join(' · ');
+    const turn = expanded ? undefined : parts ? this.partsTurn(id) : this.leafTurn(model, id);
     const fold = this.view?.unfolded?.get(`chain:${id}`)?.length;
     return {
       title: this.title(id), status, meta, parts, expanded, ...(parts ? { counts: statusCounts(model, id) } : {}), ...(fold ? { fold } : {}),
+      ...(unconfirmed ? { unconfirmed } : {}), ...(turn ? { turn } : {}),
       // An open node shows its marked parts themselves.
-      ready: !expanded && can > 0, critical: !expanded && this.under(this.critical, id) > 0,
+      critical: !expanded && this.under(this.critical, id) > 0,
     };
+  }
+
+  /** @param {Model} model @param {string} id @returns {import('../graph/draw.js').Turn | undefined} */
+  leafTurn(model, id) {
+    if (!hasFlow(model, id) || isFinished(model, id)) return undefined;
+    const t = turnOf(model, id);
+    return { tone: t.who, label: t.label, stages: t.stages, at: t.at };
+  }
+
+  /** A closed node says how many of its parts wait for whom. @param {string} id @returns {import('../graph/draw.js').Turn | undefined} */
+  partsTurn(id) {
+    const you = this.under(this.turns.you, id);
+    const agent = this.under(this.turns.agent, id);
+    if (!you && !agent) return undefined;
+    return { tone: you ? 'you' : 'agent', label: [...(you ? [`${you} need${you === 1 ? 's' : ''} you`] : []), ...(agent ? [`${agent} for the agent`] : [])].join(', '), stages: [], at: 0 };
   }
 
   /** A folded chain: its ends, and where it stands. @param {Model} model @param {string[]} steps @returns {NodeInfo} */
@@ -191,10 +222,11 @@ export class GraphView {
     const now = steps.find((s) => !isFinished(model, s));
     const finished = steps.filter((s) => isFinished(model, s)).length;
     const status = now === undefined ? 'done' : displayStatus(model, now);
+    const turn = now === undefined ? undefined : this.leafTurn(model, now);
     const meta = [plural(steps.length, 'step'), ...(finished ? [`${finished} finished`] : []), ...(now ? [status] : []), ...this.asked(steps)].join(' · ');
     return {
-      title: `${this.title(steps[0])} … ${this.title(steps[steps.length - 1])}`, status, meta, parts: 0, expanded: false, chain: true,
-      ready: steps.some((s) => this.ready.has(s)), critical: steps.some((s) => this.critical.has(s)),
+      title: `${this.title(steps[0])} … ${this.title(steps[steps.length - 1])}`, status, meta, parts: 0, expanded: false, chain: true, ...(turn ? { turn } : {}),
+      critical: steps.some((s) => this.critical.has(s)),
     };
   }
 
@@ -231,7 +263,7 @@ export class GraphView {
     this.view = view;
     if (!view.nodes.length) {
       this.drawing.clear();
-      this.message(root === null ? 'Nothing here yet. Tell the agent what you want to build.' : `${this.title(root)} has no parts yet.`);
+      this.message(root === null ? this.digest?.setup.existing || this.digest?.setup.progress ? 'Nothing here yet. The agent reads your project first; what it finds appears here.' : 'Nothing here yet. Tell the agent what you want to build.' : `${this.title(root)} has no parts yet.`);
       this.moveFocus();
       return;
     }
@@ -247,7 +279,7 @@ export class GraphView {
     const widthOf = (/** @type {string} */ id) => (visible.has(id) ? headerWidth(info(id)) : headerWidth({ title: `→ ${this.title(id)}` }));
     let laid;
     try {
-      laid = await this.elk.layout(toElk(view, { direction: DIRECTIONS[graph], widthOf }));
+      laid = await this.elk.layout(toElk(view, { direction: DIRECTIONS[graph], widthOf, heightOf: (id) => (info(id).turn ? TURN_HEIGHT : HEADER) }));
     } catch (err) {
       if (mine !== this.request) return;
       console.error(err);

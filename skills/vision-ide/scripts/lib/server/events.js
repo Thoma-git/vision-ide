@@ -34,7 +34,27 @@ export const EVENT_TYPES = Object.freeze({
   'node-edit': false,
   'approve-command': false,
   thumb: false,
+  // design §16: node workflows, reviews, setup, issues and away mode
+  grill: true,
+  'review-approve': true,
+  'review-reject': true,
+  'node-confirm': false,
+  'node-stop': false,
+  'node-stages': false,
+  'node-type-save': false,
+  'node-type-reset': false,
+  'question-later': false,
+  'profile-set': true,
+  'profile-confirm': false,
+  'issue-dismiss': false,
+  'issues-found': true,
+  'away-start': true,
+  'away-stop': true,
+  'away-settings': false,
 });
+
+/** Only the server itself sends these. */
+const INTERNAL = new Set(['issues-found']);
 
 /** @typedef {{ type: string, node?: string, payload?: Record<string, unknown>, batch?: string }} EventInput */
 /** @typedef {import('./mechanical.js').Effect} Effect */
@@ -56,7 +76,7 @@ export function checkEvents(body) {
     if (!isMap(e)) return { error: `${where} is not an object` };
     const extra = Object.keys(e).filter((k) => !['type', 'node', 'payload', 'batch'].includes(k));
     if (extra.length) return { error: `${where}: unknown key ${extra.join(', ')}` };
-    if (typeof e.type !== 'string' || !Object.hasOwn(EVENT_TYPES, e.type)) return { error: `${where}: unknown type ${JSON.stringify(e.type)}` };
+    if (typeof e.type !== 'string' || !Object.hasOwn(EVENT_TYPES, e.type) || INTERNAL.has(e.type)) return { error: `${where}: unknown type ${JSON.stringify(e.type)}` };
     if (e.node !== undefined && typeof e.node !== 'string') return { error: `${where}: "node" must be a node id` };
     if (e.batch !== undefined && typeof e.batch !== 'string') return { error: `${where}: "batch" must be a string` };
     if (e.payload !== undefined && !isMap(e.payload)) return { error: `${where}: "payload" must be an object` };

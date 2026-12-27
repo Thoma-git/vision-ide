@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * `vision-ide init [--settings] [--claude-md] [--dir path]`: set up vision-ide in this repo
+ * `vision-ide init [--private] [--settings] [--usage] [--claude-md] [--dir path]`: set up vision-ide in this repo
  * (design §4.1, §7, §11; G16, G19, G20).
  *
  * It creates `.vision-ide/` with a README at the repository root (the folder holding
@@ -9,16 +9,20 @@
  * by union). With --settings it adds vision-ide's allow rule and banner hook to
  * `.claude/settings.local.json` (lib/claude-settings.js), so its commands stop asking for
  * permission. With --claude-md it also adds a pointer line to CLAUDE.md (or to AGENTS.md
- * when only that exists), so sessions without the skill know the project uses it.
+ * when only that exists), so sessions without the skill know the project uses it. With
+ * --private the whole folder stays on this computer (VISION §19 H3): it goes into the
+ * repository's own exclude list instead of the shared files. With --usage the status line
+ * tells vision-ide how much of the usage limit is left (design §16.7).
  *
  * It is idempotent: what exists is left alone, and every change is printed, so the agent
  * can show the user exactly what was written outside `.vision-ide/`. The project profile
  * and the first graphs come from the init conversation, through `patch`.
  */
+import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { writeSettings } from '../lib/claude-settings.js';
+import { installUsage, keepOutOfGit, writeSettings } from '../lib/claude-settings.js';
 import { findProject, findRepoRoot, VISION_DIR } from '../lib/project.js';
 
 export const README = `# .vision-ide
@@ -40,7 +44,7 @@ export const POINTER_LINE = `- This project is planned with vision-ide: the syst
 export function run(argv) {
   const { values } = parseArgs({
     args: argv,
-    options: { settings: { type: 'boolean', default: false }, 'claude-md': { type: 'boolean', default: false }, dir: { type: 'string' } },
+    options: { private: { type: 'boolean', default: false }, usage: { type: 'boolean', default: false }, settings: { type: 'boolean', default: false }, 'claude-md': { type: 'boolean', default: false }, dir: { type: 'string' } },
     strict: true,
   });
   const start = resolve(values.dir ?? process.cwd());
@@ -56,12 +60,20 @@ export function run(argv) {
     writeFileSync(join(visionDir, 'README.md'), README);
     done.push(`created ${VISION_DIR}/README.md in ${root}`);
   }
-  done.push(addLine(root, '.gitignore', GITIGNORE_LINE, [GITIGNORE_LINE, `/${GITIGNORE_LINE}`, `${VISION_DIR}/runtime`, `/${VISION_DIR}/runtime`]));
-  done.push(addLine(root, '.gitattributes', GITATTRIBUTES_LINE, [GITATTRIBUTES_LINE]));
+  if (values.private) done.push(keepOutOfGit(root, `${VISION_DIR}/`) ?? `${VISION_DIR}/ is out of git already`);
+  else if (!isExcluded(root)) {
+    done.push(addLine(root, '.gitignore', GITIGNORE_LINE, [GITIGNORE_LINE, `/${GITIGNORE_LINE}`, `${VISION_DIR}/runtime`, `/${VISION_DIR}/runtime`]));
+    done.push(addLine(root, '.gitattributes', GITATTRIBUTES_LINE, [GITATTRIBUTES_LINE]));
+  }
   let ok = true;
+  if (values.usage) {
+    const usage = installUsage(root);
+    ok = usage.ok;
+    done.push(...usage.lines);
+  }
   if (values.settings) {
     const settings = writeSettings(root);
-    ok = settings.ok;
+    ok &&= settings.ok;
     done.push(...settings.lines);
   }
   if (values['claude-md']) {
@@ -73,6 +85,9 @@ export function run(argv) {
   process.stdout.write(`${done.join('\n')}\nnext: vision-ide serve\n`);
   return ok ? 0 : 1;
 }
+
+/** Is the whole folder kept out of git (an earlier init --private)? @param {string} root */
+const isExcluded = (root) => spawnSync('git', ['check-ignore', '-q', `${VISION_DIR}/README.md`], { cwd: root }).status === 0;
 
 /**
  * Append a line to a file unless one of `same` is already a line of it.
