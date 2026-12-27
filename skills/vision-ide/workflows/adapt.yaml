@@ -1,0 +1,5 @@
+id: adapt
+when: "the user wants the steps of a type of work, or of one node, to be different, or you found a better way of working"
+steps:
+  - {id: propose, do: builtin/propose}
+  - {id: save, do: builtin/save}

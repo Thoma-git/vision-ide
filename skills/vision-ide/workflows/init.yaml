@@ -5,3 +5,4 @@ steps:
   - {id: profile, do: builtin/profile}
   - {id: first-graphs, do: builtin/first-graphs}
   - {id: concerns, do: builtin/concern-check, moment: init}
+  - {id: align, do: builtin/align, applies_if: {more_than_a_throwaway: true}}

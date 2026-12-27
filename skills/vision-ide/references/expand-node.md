@@ -20,14 +20,17 @@ step, not for you to guess.
 
 Draft the children, then post them in one `vi say` as a diff, and end your turn.
 
-- **Work leaves:** each has a `type` (`research`, `prototype`, `decide`, `task`), a
-  `mode` (`afk`: the agent alone; `hitl`: with the user), `touches` (the system nodes it
+- **Work leaves:** each has a `type`, which brings its workflow (`task`, `fix`, `research`,
+  `prototype`, `decide`, `docs`, `agent-review`, `human-review`), `touches` (the system nodes it
   changes) and `done_when`: 1 to 5 checks, runnable ones first (`cmd: npm test -- plans`).
 - **One leaf, one session.** Split a leaf that needs more than about a day of agent work
   or touches more than 4 system nodes. Three to seven children; more means a level in
   between.
 - **Order** with `depends-on` only where the order is real; leaves that can run side by
   side don't depend on each other. The work graph stays acyclic.
+- **One branch for the group:** when the leaves change code, the parent gets a `branch`
+  (`feat/billing`), and the last leaf is a `human-review` that depends on the others. Put an
+  `agent-review` before it when a mistake would hurt.
 - **A choice still open** becomes a `decide` leaf or a grill question, never a guess
   hidden in a leaf.
 - **System nodes** break down into components (`level: component`), with `code` globs
@@ -37,8 +40,9 @@ Draft the children, then post them in one `vi say` as a diff, and end your turn.
 vi say <<'EOF'
 **Breaking down Billing** (a proposal: nothing is written yet). Reply `yes` to write it, or tell me what to change.
 
-+ billing-plans: Plans and prices in the database (task, afk) · touches api, db · done: `npm test -- plans`
-+ billing-checkout: Checkout for the paid plan (task, afk) · after billing-plans · touches api, web · done: `npm test -- checkout`; a test card upgrades the account
++ billing-plans: Plans and prices in the database (task) · touches api, db · done: `npm test -- plans`
++ billing-checkout: Checkout for the paid plan (task) · after billing-plans · touches api, web · done: `npm test -- checkout`; a test card upgrades the account
++ billing-review: You try it before it goes to main (human-review) · after billing-checkout
 ~ billing-invoices: Invoices: fog → specified, after billing-checkout
 EOF
 ```
@@ -48,7 +52,8 @@ EOF
 ## write
 
 When the user accepts, or after their corrections, write it all with one patch. Leaves
-that can start now become `ready`; the parent keeps its own status.
+whose details are all agreed become `ready`; the others stay `sketched`, and their first step,
+grilling, settles them (`vi workflow work`). The parent keeps its own status.
 
 ```
 vi patch <<'EOF'
@@ -62,7 +67,6 @@ ops:
       status: ready
       summary: A plans table with the free and the paid plan, read by the API.
       type: task
-      mode: afk
       touches: [api, db]
       done_when:
         - cmd: npm test -- plans
@@ -75,7 +79,6 @@ ops:
       status: ready
       summary: A checkout page that upgrades the account once the payment succeeds.
       type: task
-      mode: afk
       touches: [api, web]
       edges:
         - to: billing-plans

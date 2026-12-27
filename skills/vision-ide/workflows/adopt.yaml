@@ -1,0 +1,9 @@
+id: adopt
+when: "an existing project without a profile: right after vi init, or when status says so. Start it by yourself; the user already agreed to the setup"
+steps:
+  - {id: facts, do: builtin/facts}
+  - {id: map, do: builtin/map}
+  - {id: work, do: builtin/work}
+  - {id: issues, do: builtin/issues}
+  - {id: hand-over, do: builtin/hand-over}
+  - {id: align, do: builtin/align}

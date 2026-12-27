@@ -5,9 +5,9 @@ in one or two short rounds. Keep it light: the user came to build something, not
 in forms. Everything later is calibrated by the profile (how many nodes, which concerns,
 how much ceremony), so the profile is the part to get right.
 
-If the repo already has code, read before you ask: the README, the manifests
-(`package.json`, `pyproject.toml`, …), the CI files and the top-level folders. Recommend
-from what you find, and ask only about the rest.
+If the repo already has code or plans, this is the wrong workflow: run `vi workflow adopt`.
+A throwaway ends here; for anything that should last, the setup questions follow
+(`vi workflow align`), as long as the user has patience for them.
 
 ## understand
 
@@ -84,12 +84,13 @@ Sketch both graphs at the size the profile calls for, with one patch:
 
 - **System map:** the main parts at `level: container` (a web app, an API, a database,
   an auth provider, payments). One or two for a widget, four to eight for a SaaS. Add
-  `uses` and `reads-writes` edges where they are obvious. In a repo with code, follow its
-  real parts and mark them `inferred: true`, so the user confirms them.
+  `uses` and `reads-writes` edges where they are obvious.
 - **Work graph:** the main stretches of work, most of them `fog` (a title only), with
   `depends-on` edges where the order is real. Two to four nodes for a throwaway, five to
   ten for a product. Project setup usually comes first. A product with a UI usually needs
   a design sheet or wireframes early.
+- **The first node is `protect-main`** (type `decide`) in a git repo that should last: the
+  agent must be technically unable to touch the main branch before it builds anything.
 - Specify only what the user has already decided; nothing is `ready` yet.
 
 Then show it in one short `vi say`: both graphs as an outline, and the next step you

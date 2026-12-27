@@ -57,7 +57,7 @@ EOF
 
 ## ask
 
-A round has about five questions at most. **On the page**, the stored questions are cards
+A round has about five questions at most (the setup questions take up to ten). **On the page**, the stored questions are cards
 in the Inbox already, with their options, ratings and your recommendation. Don't repeat
 them; one `vi say` says how many there are and where to slow down:
 

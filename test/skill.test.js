@@ -9,7 +9,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { applyPatch } from '../skills/vision-ide/scripts/lib/patch.js';
-import { DECISION, NODE, PROFILE, QUESTION, RESEARCH } from '../skills/vision-ide/scripts/lib/schema.js';
+import { DECISION, NODE, NODE_TYPE, CHAPTER, PROFILE, QUESTION, RESEARCH, SCHEMAS } from '../skills/vision-ide/scripts/lib/schema.js';
 import { parseFrontmatterDoc, parseYamlMap, parseYamlValue } from '../skills/vision-ide/scripts/lib/yaml-io.js';
 import { COMMANDS } from '../skills/vision-ide/scripts/vision-ide.mjs';
 import { makeVisionDir } from './helpers.js';
@@ -60,12 +60,13 @@ test('budgets: SKILL.md ≤ 250 lines, each reference ≤ 300 lines, and every r
 });
 
 test('the data-model reference names every field and every allowed value of the schemas', () => {
+  for (const kind of Object.keys(SCHEMAS)) assert.ok(kind === 'node' || dataModel.includes(kind), kind);
   // Question templates other than text-options arrive in Phase 3 (design §10); the
   // reference names them when they exist.
   const later = new Set(['visual-options', 'tradeoff-matrix', 'architecture-diff', 'flow', 'explainer', 'prototype']);
   /** @type {string[]} */
   const missing = [];
-  for (const schema of [NODE, DECISION, QUESTION, RESEARCH, PROFILE]) {
+  for (const schema of [NODE, DECISION, QUESTION, RESEARCH, PROFILE, NODE_TYPE, CHAPTER]) {
     for (const [field, spec] of Object.entries(schema.fields)) {
       if (['id', 'graph', 'created', 'answer', 'decision'].includes(field) && !dataModel.includes(`\`${field}\``)) {
         continue; // managed by patch or the server, or implied by the folder
@@ -98,9 +99,9 @@ const BILLING = `ops:
 
 test("the workflows' example patches apply after the data model's, and the answer examples are valid rounds", async (t) => {
   const visionDir = makeVisionDir(t, { 'README.md': '# x\n' });
-  const examples = ['data-model.md', 'init.md', 'grill.md', 'concern-check.md', 'BILLING', 'expand-node.md']
+  const examples = ['data-model.md', 'init.md', 'grill.md', 'concern-check.md', 'BILLING', 'expand-node.md', 'adopt.md', 'align.md']
     .flatMap((f) => (f === 'BILLING' ? [[f, BILLING]] : [...references[f].matchAll(/vi patch <<'EOF'\n([\s\S]*?)\nEOF/g)].map((m) => [f, m[1]])));
-  assert.equal(examples.length, 6);
+  assert.equal(examples.length, 8);
   for (const [file, yaml] of examples) {
     const result = await applyPatch(visionDir, parseYamlMap(yaml));
     assert.ok(result.ok, `${file}: ${JSON.stringify(result.errors)}`);

@@ -120,7 +120,7 @@ export function formatBundle(index, id, ranking) {
   const near = neighbours(index, id);
   /** @type {Record<string, string>} */
   const body = {
-    Project: projectText(index),
+    Project: [projectText(index), ...agreedText(index, [id, ...up, ...list(node.data.touches)])].join('\n'),
     Ancestors: up.length ? up.map((a) => nodeLine(index, a)).join('\n') : 'none: a top-level node',
     Node: `.vision-ide/${node.file}:\n${fence(index.tree.read(node.file).trimEnd())}`,
     Children: node.children.length ? node.children.map((c) => nodeLine(index, c)).join('\n') : 'none: a leaf',
@@ -158,6 +158,16 @@ function projectText(index) {
     if (shown.length < vision.length || shown[shown.length - 1] !== vision[shown.length - 1]) lines.push('(more in the file)');
   }
   return lines.join('\n');
+}
+
+/**
+ * What the setup questions settled for these nodes and the parts around them (design §16.3).
+ * @param {ProjectIndex} index @param {string[]} scope @returns {string[]}
+ */
+function agreedText(index, scope) {
+  const about = new Set(scope.flatMap((n) => [n, ...ancestors(index, n)]));
+  const chapters = index.chapters.filter((c) => c.data.summary && (!list(c.data.covers).length || list(c.data.covers).some((n) => about.has(n))));
+  return chapters.length ? ['', 'Agreed in the setup questions:', ...chapters.map((c) => `- ${String(c.data.title)}: ${String(c.data.summary).replace(/\s+/g, ' ').trim()}`)] : [];
 }
 
 /**

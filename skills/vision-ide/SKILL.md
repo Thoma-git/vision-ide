@@ -35,6 +35,8 @@ The page draws everything from the files: the profile and vision, the system map
 an Inbox (every stored question is a card there, answered with a click), the log of
 decisions, and the chat with your status. A banner lists what `vi lint` finds.
 
+Issues that are not in the work graph yet are in the Inbox too.
+
 **Workflows** are recipes for the bigger jobs: steps, and what to do at each. `vi workflow`
 lists them with when each applies; `vi workflow <id>` prints one in full. When one
 applies, run it and follow it rather than improvising: the project may have adapted it.
@@ -42,23 +44,23 @@ applies, run it and follow it rather than improvising: the project may have adap
 ## Start or resume
 
 1. `vi status`. If it reports no `.vision-ide/` folder, ask before setting anything up,
-   in one AskUserQuestion call with three questions (if that tool is missing, ask the
-   same in one message):
-   - Set up vision-ide in this repo? It creates `.vision-ide/` and adds one line each to
-     `.gitignore` and `.gitattributes`.
-   - Let vision-ide's own commands run without asking (recommended)? It adds two allow
-     rules, for this skill's CLI and for loading this skill, and a hook that shows "needs
-     you in the terminal" on the page, to `.claude/settings.local.json`: the user's own
-     settings for this repo, kept out of git. Without it, each of your commands asks for
-     permission.
+   in one AskUserQuestion call (if that tool is missing, ask the same in one message). Its
+   answer also says whether the project exists already and whether the repo is public:
+   - Set up vision-ide in this repo, and where should the plan live? *In git* (one line each
+     in `.gitignore` and `.gitattributes`), *only on this computer* (`--private`), or no.
+     When the repo is public, say that anyone could read the answers, and recommend private.
+   - Let vision-ide's own commands run without asking (recommended)? `--settings` adds two
+     allow rules, for this skill's CLI and for loading this skill, and a hook that shows
+     "needs you in the terminal" on the page; `--usage` lets the status line tell the page
+     how much of the usage limit is left. Both go to `.claude/settings.local.json`: the
+     user's own settings for this repo, kept out of git.
    - Add a one-line pointer to CLAUDE.md, so other sessions know the plan exists?
 
    Use the tool rather than a typed question: answering it keeps this turn going, while
    a typed reply ends the skill's own permission grant before `init` runs. If they say
-   yes, run `vi init` with `--settings` and `--claude-md` as chosen, and show the user
-   what it printed. If no, stop here. If the project exists but `status` ends with a
-   `permissions:` line, offer `vi init --settings` the same way, once; if they decline,
-   record that as a declined decision and don't offer it again.
+   yes, run `vi init` with the options they chose, and show what it printed. If no, stop.
+   If the project exists but `status` has a `permissions:` line, offer `vi init --settings`
+   the same way, once; a "no" is a declined decision, and is not offered again.
 2. `vi serve`. It starts the server (or reuses it), opens the page in the browser and
    prints the URL. Give the user the URL as well.
 3. Arm a Monitor with the command `vi listen` (written out in full), the description
@@ -67,9 +69,12 @@ applies, run it and follow it rather than improvising: the project may have adap
 4. `vi pending`, and handle what it lists as in the loop below. If this conversation
    doesn't show the earlier chat (a new session, /clear, compaction), `vi chat` prints
    the latest messages; don't read `runtime/` files yourself.
-5. If `init` just ran, or `status` says there is no profile yet, run `vi workflow init`
-   and follow it: it sets up the profile, the vision and the first graphs. The page
-   shows a new project a start form for this.
+5. Do what `status` points to, without waiting to be asked:
+   - no profile, and the project **exists**: `vi workflow adopt`. It scans the code, draws the
+     map and the work graph, and collects the issues. Never ask what the repo can answer.
+   - no profile, and nothing is there yet: `vi workflow init`; the page shows a start form.
+   - otherwise `vi issues check`, and weave new ones in; `vi scan --changed`, when `status`
+     says something changed; open setup chapters: offer to go on (`vi workflow align`).
 
 Then tell the user here that you are listening on the page, and end your turn.
 
@@ -87,6 +92,10 @@ Then:
    `vi say --status working "On it: …"` so the user sees you started.
 3. Handle the batch: change the model with `vi patch` (read
    `references/data-model.md` before your first patch) and answer with `vi say`.
+   Events with a workflow of their own: `grill`, `review-approve`, `review-reject` →
+   `vi workflow work`; `issues-found` → `vi issues`, weave them in as in `adopt`;
+   `away-start`, `away-stop` → `vi workflow away`; `profile-set` → the concern check. When the
+   user wants another way of working, `vi workflow adapt`.
 4. `vi ack <seq>`, with the number from the last line of `pending`. The page then shows
    you as waiting for the user.
 
@@ -110,6 +119,11 @@ terminal" on the page (after about six seconds, while the user is away from the 
 - **Never edit `.vision-ide/` files directly; use `vi patch`.** Patch validates the
   whole change (ids, an acyclic work graph, text budgets) and writes nothing if any of
   it is wrong. Hand edits skip those checks and can break the page.
+- **Main is the user's.** Never commit, push or merge on the main branch, and never merge
+  a pull request, whoever asks: give the user the command or the link. Groups of related
+  nodes get a branch (`vi branch`), and each branch ends in a human review.
+- **Work goes through `vi stage`** (`vi workflow work`): each leaf has its steps, some yours,
+  some the user's. Never do a step that is theirs, nor put words in their mouth.
 - **Grill in rounds** (`vi workflow grill`). When information is missing, ask the whole
   current set of questions at once, each with a recommended answer. Stored questions
   show in the page's Inbox: point to them in one short `say` rather than repeating them.
@@ -128,9 +142,9 @@ terminal" on the page (after about six seconds, while the user is away from the 
   `vi concerns --moment preflight --node <id>` first; when a node is set to `done`, the
   same with `--moment postflight`. Raise only what it ranks: it knows the profile, the
   code and every earlier "no".
-- **"What next?"** Run `vi next`: it knows what is ready, what waits for an answer and the
-  critical path. Recommend one thing, critical path first, and ask the questions that
-  block. When nothing is ready, propose working out the leaf it names.
+- **"What next?"** Run `vi next`: it knows whose turn it is on every node, what waits for an
+  answer and the critical path. Recommend one thing, critical path first, and ask the
+  questions that block.
 - **Stay small.** You coordinate: hand research and long tasks to subagents and keep
   only their short results. Start new ideas as `fog` nodes (a title only). Keep
   summaries to two sentences and a node body to about a page.
@@ -141,7 +155,9 @@ terminal" on the page (after about six seconds, while the user is away from the 
 
 | Command | Use |
 |---|---|
-| `vi init [--settings] [--claude-md]` | set up `.vision-ide/`, the permission rule and banner hook, the CLAUDE.md line (ask first) |
+| `vi init [--private] [--settings] [--usage] [--claude-md]` | set up `.vision-ide/` and what the user agreed to (ask first) |
+| `vi scan [--changed \| --mark]` / `vi progress <phase> [step]` | facts about an existing repo; what the page shows meanwhile |
+| `vi issues [check \| add \| map \| dismiss]` | issues from GitHub, documents, code and trackers; never writes to them |
 | `vi serve` / `vi stop` / `vi status` | the server; `status` also shows whether you are listening |
 | `vi listen` | the Monitor command |
 | `vi pending [--json]` / `vi ack <seq>` | read and acknowledge what the user sent |
@@ -149,7 +165,12 @@ terminal" on the page (after about six seconds, while the user is away from the 
 | `vi chat [--last n]` | the latest chat messages, to catch up |
 | `vi patch [--check]` | the only way to change `.vision-ide/` (YAML on stdin) |
 | `vi workflow [id]` | list the workflows, or print one with what to do at each step |
-| `vi next` | what to work on: ready leaves, blocking questions, what to work out, the critical path |
+| `vi next` | whose turn it is, blocking questions, the critical path |
+| `vi stage <node> [start \| done \| fail]` | a node's workflow: where it stands, what to do, moving it on |
+| `vi branch <group> [commit \| push \| pr \| close]` | a group's branch, in a folder of its own |
+| `vi guard [install]` | block the agent from the main branch; what protects it |
+| `vi review <node>` | store the manual for a human review (`references/review-manual.md`) |
+| `vi away [next \| wait \| skip]` | work while the user is away |
 | `vi answer [<question-id> <choice> [note]]` | record the user's answers (a round: a YAML list on stdin) |
 | `vi templates [name]` | the question formats: fields, limits, what the ratings mean, an example |
 | `vi concerns [--moment m] [--node id]` | the concerns to raise now, ranked (at most 5), with evidence |
