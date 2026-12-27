@@ -1,0 +1,21 @@
+id: lint-and-types
+title: Linting and type checks
+group: quality
+applies_when:
+  ambition: [personal-tool, product, production]
+severity: low
+severity_when:
+  - {when: {lifespan: [years]}, severity: medium}
+  - {when: {audience: [team, public]}, severity: medium}
+cost_now: low
+retrofit_cost: medium
+reversibility: two-way
+skip_risk: Agent-written code drifts in style and hides type errors a checker finds in seconds.
+ratings: {ux: 3, correctness: 4, risk: 1, cost: 1}
+when_to_raise: [init, profile-change, review]
+sources:
+  - "OpenSSF Scorecard v5: SAST"
+detectors:
+  - {type: file_exists, path: eslint.config.*|.eslintrc*|biome.json|biome.jsonc|tsconfig.json|jsconfig.json|deno.json|deno.jsonc|ruff.toml|.ruff.toml|mypy.ini|.flake8|.pylintrc|pyrightconfig.json|.golangci.yml|.golangci.yaml|.rubocop.yml|clippy.toml|phpstan.neon|phpstan.neon.dist|.swiftlint.yml|detekt.yml|.credo.exs}
+  - {type: config_contains, file: pyproject.toml, pattern: "^\\[tool\\.(ruff|mypy|pyright|pylint|black)\\]"}
+  - {type: ci_step, matches: \blint\b|eslint|biome|\btsc\b|typecheck|type-check|ruff|mypy|pyright|flake8|pylint|golangci|go vet|clippy|rubocop|phpstan|semgrep|codeql}

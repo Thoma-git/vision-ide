@@ -1,0 +1,33 @@
+{
+  "ops": [
+    { "op": "create", "kind": "decision", "ref": "$d1",
+      "set": { "title": "Use signed cookies for sessions", "status": "accepted", "source": "chat", "chosen": "Signed, HTTP-only cookies",
+               "alternatives": ["Redis sessions", "JWT in local storage"], "nodes": ["backend-auth"], "durable": true },
+      "body": "Nothing extra to run, and enough for one server." },
+    { "op": "create", "kind": "question", "ref": "$q1",
+      "set": { "node": "auth-login", "round": 1, "importance": "check", "blocking": false, "prompt": "Rate-limit login attempts now?",
+               "options": [{ "key": "A", "label": "Yes, 5 per minute per IP" }, { "key": "B", "label": "Later, before launch" }],
+               "recommended": "A", "reason": "Cheap now, and credential stuffing starts on day one." } },
+    { "op": "create", "kind": "node", "graph": "work", "id": "design",
+      "set": { "title": "Design", "status": "sketched", "summary": "Look and feel of the invoice screens." } },
+    { "op": "create", "kind": "node", "parent": "design", "id": "design-system",
+      "set": { "title": "Design system", "status": "sketched", "summary": "Tokens and base components." } },
+    { "op": "create", "kind": "node", "parent": "design-system", "id": "design-tokens", "folder": "tokens",
+      "set": { "title": "Design tokens", "status": "ready", "summary": "Colours, type and spacing as CSS variables.",
+               "type": "task", "mode": "hitl", "touches": ["frontend-invoices"], "done_when": [{ "cmd": "npm run lint:tokens" }] } },
+    { "op": "create", "kind": "node", "parent": "design", "id": "wireframes",
+      "set": { "title": "Wireframes", "status": "specified", "summary": "The three key screens, rough.", "type": "prototype", "mode": "hitl" } },
+    { "op": "create", "kind": "node", "graph": "work", "id": "auth",
+      "set": { "title": "Auth", "status": "sketched", "summary": "Sign-in, sessions and their safety.",
+               "edges": [{ "to": "design", "kind": "depends-on" }] } },
+    { "op": "create", "kind": "node", "parent": "auth", "id": "auth-sessions", "folder": "sessions",
+      "set": { "title": "Sessions", "status": "specified", "summary": "Login, logout and refresh.", "decisions": ["$d1"] } },
+    { "op": "create", "kind": "node", "parent": "auth-sessions", "id": "auth-login", "folder": "login",
+      "set": { "title": "Login endpoints", "status": "ready", "summary": "POST /login and /logout with signed cookies.",
+               "type": "task", "mode": "afk", "touches": ["backend-auth", "backend-database"],
+               "done_when": ["login and logout work end to end", { "cmd": "npm test -- auth" }],
+               "decisions": ["$d1"], "questions": ["$q1"] } },
+    { "op": "create", "kind": "node", "parent": "auth", "id": "auth-threat-model", "folder": "threat-model",
+      "set": { "title": "Threat model" } }
+  ]
+}

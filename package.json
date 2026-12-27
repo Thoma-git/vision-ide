@@ -1,0 +1,22 @@
+{
+  "name": "vision-ide",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Visual IDE for agentic development, built as an agent skill.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test \"test/**/*.test.js\"",
+    "typecheck": "tsc -p jsconfig.json",
+    "dev-link": "sh scripts/dev-link.sh",
+    "sandbox": "sh scripts/sandbox.sh",
+    "library": "node scripts/concern-library.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "typescript": "7.0.2"
+  }
+}

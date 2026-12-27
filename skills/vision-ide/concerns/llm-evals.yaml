@@ -1,0 +1,22 @@
+id: llm-evals
+title: Evals for the model's behaviour
+group: llm-agent-safety
+applies_when:
+  ambition: [personal-tool, product, production]
+  stack: [llm, agents, mcp, rag, openai, anthropic, claude, gemini, langchain, langgraph, llamaindex, ai-sdk, ollama]
+severity: medium
+severity_when:
+  - {when: {ambition: [production]}, severity: high}
+cost_now: medium
+retrofit_cost: medium
+reversibility: two-way
+skip_risk: A prompt or model change quietly makes answers worse, and nobody can tell which change did it.
+ratings: {ux: 4, correctness: 5, risk: 1, cost: 3}
+when_to_raise: [profile-change, expand, review]
+sources:
+  - "OWASP Top 10 for LLM Applications 2025: LLM09 Misinformation"
+  - "OWASP Top 10 for LLM Applications 2025: LLM05 Improper Output Handling"
+detectors:
+  - {type: file_exists, path: "**/evals/**|**/*.eval.{ts,js,py}|**/*.evals.{ts,js,py}|**/promptfooconfig.y*ml"}
+  - {type: config_contains, file: "**/package.json|**/pyproject.toml|**/requirements*.txt|**/Pipfile|**/Gemfile|**/go.mod|**/Cargo.toml|**/composer.json|**/pom.xml|**/build.gradle*|**/mix.exs", pattern: "promptfoo|braintrust|langsmith|deepeval|ragas|inspect[-_]ai|evalite|autoevals|langfuse|arize-phoenix|@arizeai/|trulens"}
+research_hints: [LLM eval tools for <stack>]

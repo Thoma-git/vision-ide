@@ -1,0 +1,14 @@
+id: decide
+title: Decision
+summary: Settle one important choice.
+stages:
+  - id: prepare
+    title: Prepare
+    who: agent
+    early: true
+    do: Research the options, and store one question with two to four options, their trade-offs, a recommendation and the sources behind it.
+  - id: decide
+    title: Decide
+    who: human
+    early: true
+    do: The user decides in the Inbox. Record it, and update the nodes it changes.

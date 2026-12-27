@@ -1,0 +1,29 @@
+{
+  "id": "text-options",
+  "when": "a decision with clear alternatives, or a question to answer in words",
+  "fields": {
+    "prompt": "the question itself, at most 1200 characters",
+    "options": "two to four real alternatives; leave them out when only the user's own words will do",
+    "options[].key": "short and unique: A, B, …; accept and decline for a suggestion",
+    "options[].label": "the choice in a few words, at most 120 characters",
+    "options[].detail": "the trade-off in a sentence, at most 600 characters",
+    "options[].ratings": "ux, correctness, risk, cost, each 1 to 5; for ux and correctness higher is better, for risk and cost lower is better; leave out what you can't judge",
+    "recommended": "the key of the option you would take; leave it out when it is a matter of taste",
+    "reason": "why you recommend it, at most 600 characters",
+    "importance": "skim, check, decide-carefully or your-call (taste)",
+    "blocking": "true when the node can't move on without the answer",
+    "node": "the node it is about; leave it out for the whole project",
+    "deps": "questions to answer first",
+    "research": "the notes behind the options"
+  },
+  "example": {
+    "prompt": "Where do sessions live?",
+    "importance": "decide-carefully",
+    "options": [
+      { "key": "A", "label": "Signed cookies", "detail": "Nothing extra to run.", "ratings": { "ux": 4, "correctness": 4, "risk": 2, "cost": 1 } },
+      { "key": "B", "label": "Redis", "detail": "Sessions can be revoked; one more service to run.", "ratings": { "ux": 4, "correctness": 5, "risk": 3, "cost": 3 } }
+    ],
+    "recommended": "A",
+    "reason": "One server, and nothing needs revoking yet."
+  }
+}

@@ -1,0 +1,18 @@
+id: small-batches
+title: "Small batches: one reviewable change at a time"
+group: delivery
+applies_when:
+  ambition: [personal-tool, product, production]
+severity: low
+severity_when:
+  - {when: {audience: [team, public]}, severity: medium}
+cost_now: low
+retrofit_cost: low
+reversibility: two-way
+skip_risk: Agent-sized diffs are too big to review, so bugs and duplication slip through.
+ratings: {ux: 3, correctness: 4, risk: 1, cost: 1}
+when_to_raise: [profile-change, expand, preflight, review]
+sources:
+  - "DORA: working in small batches"
+detectors:
+  - {type: reviewer_rubric, rubric: "Each change is one leaf: a diff a person can review in one sitting, merged before the next starts."}

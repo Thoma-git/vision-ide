@@ -1,0 +1,19 @@
+id: design-tokens
+title: Design tokens for colours, spacing and type
+group: ux
+applies_when:
+  ambition: [product, production]
+  platforms: [web, ios, android, mobile, desktop]
+severity: low
+cost_now: low
+retrofit_cost: high
+reversibility: one-way
+skip_risk: Hard-coded colours and sizes turn every redesign, dark mode or rebrand into a rewrite.
+ratings: {ux: 4, correctness: 3, risk: 1, cost: 1}
+when_to_raise: [init, profile-change, expand, review]
+sources:
+  - W3C Design Tokens Community Group format
+detectors:
+  - {type: file_exists, path: "**/tailwind.config.*|**/tokens.{json,css,scss,ts,js}|**/*.tokens.json|**/design-tokens/**|**/tokens/**|style-dictionary.config.*|panda.config.*|**/theme.{ts,js,json}"}
+  - {type: code_pattern, glob: "**/*.{css,scss,sass,less,pcss}", pattern: "^\\s*--[A-Za-z][\\w-]*\\s*:|@theme\\b"}
+research_hints: [design token tooling for <stack>]

@@ -1,0 +1,22 @@
+id: automated-tests
+title: Automated tests at the right level
+group: quality
+applies_when:
+  ambition: [personal-tool, product, production]
+severity: medium
+severity_when:
+  - {when: {lifespan: [years]}, severity: high}
+  - {when: {ambition: [production]}, severity: high}
+cost_now: low
+retrofit_cost: high
+reversibility: two-way
+skip_risk: Regressions go unnoticed, and agents can't check their own changes.
+ratings: {ux: 3, correctness: 5, risk: 1, cost: 2}
+when_to_raise: [init, profile-change, expand, preflight, review]
+sources:
+  - Testing Trophy (Kent C. Dodds)
+  - "DORA: test automation"
+detectors:
+  - {type: file_exists, path: "**/*.{test,spec}.{js,jsx,ts,tsx,mjs,cjs}|**/test_*.py|**/*_test.{py,go}|**/*_spec.rb|**/*{Test,Tests}.{java,kt,cs}|**/tests/**/*.rs|**/vitest.config.*|**/jest.config.*|pytest.ini|**/conftest.py|phpunit.xml*|.mocharc*"}
+  - {type: graph_check, rule: code-leaves-have-test-done-when}
+research_hints: [test runners for <stack>]

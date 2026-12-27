@@ -1,0 +1,7 @@
+id: away
+when: "the user switched on \"Work while I'm away\", or asked for it in the chat"
+steps:
+  - {id: before, do: builtin/before}
+  - {id: round, do: builtin/round}
+  - {id: pause, do: builtin/pause, applies_if: {limit_is_close: true}}
+  - {id: finish, do: builtin/finish}

@@ -1,0 +1,7 @@
+id: work
+when: "a work node is worked on: the user wants to start, grill or continue one, a stage is the agent's, or a review was answered on the page"
+steps:
+  - {id: pick, do: builtin/pick}
+  - {id: with-the-user, do: builtin/with-the-user, applies_if: {human_stage: true}}
+  - {id: by-the-agent, do: builtin/by-the-agent, applies_if: {agent_stage: true}}
+  - {id: branch-and-review, do: builtin/branch-and-review}

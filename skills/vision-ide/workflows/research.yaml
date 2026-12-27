@@ -1,0 +1,6 @@
+id: research
+when: "before you recommend a tool, library, architecture or practice; when a review needs current facts; when lint says a research note is stale"
+steps:
+  - {id: cache, do: builtin/cache}
+  - {id: delegate, do: builtin/delegate, applies_if: {no_fresh_note: true}}
+  - {id: cite, do: builtin/cite}

@@ -1,0 +1,12 @@
+id: human-review
+title: Human review
+summary: The user looks at a branch before it goes to main.
+stages:
+  - id: prepare
+    title: Prepare
+    who: agent
+    do: Write the review manual with vi review, following references/review-manual.md. Run every command in it yourself first. Push the branch and open the PR.
+  - id: review
+    title: Your review
+    who: human
+    do: The user follows the manual on the page, then approves or says what is wrong. Merging to main is theirs alone.

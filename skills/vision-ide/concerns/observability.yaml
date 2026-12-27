@@ -1,0 +1,22 @@
+id: observability
+title: Logs, error tracking and alerts
+group: delivery
+applies_when:
+  ambition: [product, production]
+severity: medium
+severity_when:
+  - {when: {ambition: [production]}, severity: high}
+cost_now: low
+retrofit_cost: medium
+reversibility: two-way
+skip_risk: Failures and attacks go unseen until users complain, and there's nothing to debug them with.
+ratings: {ux: 3, correctness: 4, risk: 1, cost: 2}
+when_to_raise: [profile-change, expand, review]
+sources:
+  - "OWASP Top 10:2025: A09 Security Logging and Alerting Failures"
+  - "OWASP ASVS 5.0: V16 Security Logging and Error Handling"
+  - "Google SRE launch checklist: monitoring"
+  - "AWS Well-Architected: Operational Excellence pillar"
+detectors:
+  - {type: config_contains, file: "**/package.json|**/pyproject.toml|**/requirements*.txt|**/Pipfile|**/Gemfile|**/go.mod|**/Cargo.toml|**/composer.json|**/pom.xml|**/build.gradle*|**/mix.exs", pattern: '"(pino|winston|bunyan|consola|@sentry/[\w-]+|@opentelemetry/[\w-]+|dd-trace|newrelic|@honeybadger-io/[\w-]+|@bugsnag/[\w-]+|rollbar|@logtail/[\w-]+|@axiomhq/[\w-]+|prom-client|@highlight-run/[\w-]+|@datadog/[\w-]+)"|\b(structlog|loguru|python-json-logger|sentry[-_]sdk|sentry-ruby|sentry-rails|opentelemetry[-\w]*|ddtrace|lograge|semantic_logger|go\.uber\.org/zap|rs/zerolog|sirupsen/logrus|getsentry/sentry-go|tracing-subscriber|serilog|logback)\b'}
+research_hints: [logging and error tracking for <stack>]

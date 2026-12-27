@@ -1,0 +1,7 @@
+id: grill
+when: "information you need is missing: a node lacks a done-condition, interfaces or a decision; answers contradict; research found a trade-off for the user; a concern applies and isn't decided"
+steps:
+  - {id: frontier, do: builtin/frontier}
+  - {id: record, do: builtin/record}
+  - {id: ask, do: builtin/ask}
+  - {id: answers, do: builtin/answers}

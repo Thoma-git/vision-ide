@@ -1,0 +1,20 @@
+id: config-in-env
+title: Configuration comes from the environment
+group: delivery
+applies_when:
+  ambition: [personal-tool, product, production]
+severity: low
+severity_when:
+  - {when: {ambition: [product, production]}, severity: medium}
+cost_now: low
+retrofit_cost: medium
+reversibility: two-way
+skip_risk: URLs and keys baked into the code leak and differ per machine; each new environment needs a code change.
+ratings: {ux: 3, correctness: 4, risk: 1, cost: 1}
+when_to_raise: [profile-change, expand, preflight, review]
+sources:
+  - "The Twelve-Factor App: III Config"
+  - "OWASP ASVS 5.0: V13 Configuration"
+detectors:
+  - {type: file_exists, path: "**/.env.example|**/.env.sample|**/.env.template|**/.env.dist|**/.env.defaults|**/example.env|**/env.example"}
+  - {type: code_pattern, glob: "**/*.{js,jsx,ts,tsx,mjs,cjs,vue,svelte,astro,py,rb,go,java,kt,cs,php,rs,swift,ex,exs}", pattern: "process\\.env\\b|import\\.meta\\.env\\b|os\\.environ|os\\.getenv|\\bENV\\[|ENV\\.fetch|System\\.getenv|env::var|Deno\\.env|Bun\\.env|os\\.Getenv|System\\.get_env|GetEnvironmentVariable"}

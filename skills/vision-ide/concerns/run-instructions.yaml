@@ -1,0 +1,20 @@
+id: run-instructions
+title: How to run and test it is written down
+group: quality
+applies_when:
+  ambition: [personal-tool, product, production]
+severity: low
+severity_when:
+  - {when: {audience: [team, public]}, severity: medium}
+cost_now: low
+retrofit_cost: low
+reversibility: two-way
+skip_risk: New people and fresh agent sessions guess at commands, and changes go unverified.
+ratings: {ux: 3, correctness: 3, risk: 1, cost: 1}
+when_to_raise: [profile-change, postflight, review]
+sources:
+  - AGENTS.md (agents.md)
+  - "DORA: documentation quality"
+detectors:
+  - {type: file_exists, path: AGENTS.md|CLAUDE.md|GEMINI.md|.github/copilot-instructions.md|CONTRIBUTING.md|docs/development.md|docs/contributing.md}
+  - {type: config_contains, file: README.md|README|README.rst|README.txt|readme.md, pattern: \b(npm|pnpm|yarn|bun) (run|test|install|ci|dev)\b|\b(pip|uv|poetry|pipenv) (install|run|sync)\b|\b(cargo|go) (run|test|build)\b|\bmake (test|run|dev)\b|docker compose up|\bpytest\b|^#+ *(Getting started|Development|Setup|Installation|Install|Running|Usage)}

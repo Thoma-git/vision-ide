@@ -1,0 +1,7 @@
+id: concern-check
+when: "at the caring moments: after init's first graphs, when patch prints a profile hint, when a node is broken down, before a leaf starts, after a node is done, and in a review"
+steps:
+  - {id: rank, do: builtin/rank}
+  - {id: research, do: builtin/research, applies_if: {recommends_a_tool: true}}
+  - {id: suggest, do: builtin/suggest}
+  - {id: verdicts, do: builtin/verdicts}

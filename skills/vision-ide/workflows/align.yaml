@@ -1,0 +1,8 @@
+id: align
+when: "setup questions are open: after adopt or init, when status counts open chapters, when the user wants to go on with them, or when they change their AI, plan or way of working"
+steps:
+  - {id: research, do: builtin/look-around}
+  - {id: chapters, do: builtin/chapters}
+  - {id: ask, do: builtin/ask}
+  - {id: settle, do: builtin/settle}
+  - {id: concerns, do: builtin/concern-check, moment: init}

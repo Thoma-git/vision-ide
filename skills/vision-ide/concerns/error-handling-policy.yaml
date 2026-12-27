@@ -1,0 +1,20 @@
+id: error-handling-policy
+title: One way to handle errors; none swallowed
+group: quality
+applies_when:
+  ambition: [personal-tool, product, production]
+severity: medium
+severity_when:
+  - {when: {ambition: [production]}, severity: high}
+cost_now: low
+retrofit_cost: medium
+reversibility: two-way
+skip_risk: Swallowed errors hide failures; users get blank screens or wrong data instead of a message.
+ratings: {ux: 4, correctness: 4, risk: 1, cost: 1}
+when_to_raise: [profile-change, expand, preflight, review]
+sources:
+  - "OWASP Top 10:2025: A10 Mishandling of Exceptional Conditions"
+  - "OWASP ASVS 5.0: V16.5 Error Handling"
+detectors:
+  - {type: code_pattern, glob: "**/*.{js,jsx,ts,tsx,mjs,cjs,vue,svelte,astro,py,rb,go,java,kt,cs,php,rs,swift,ex,exs}", expect: absent, pattern: "catch\\s*(\\(\\s*\\w*\\s*\\))?\\s*\\{\\s*\\}|except\\b[^:\\n]*:\\s*pass\\s*$|\\.catch\\(\\s*\\(?\\s*\\w*\\s*\\)?\\s*=>\\s*(\\{\\s*\\}|null|undefined)\\s*\\)|if err != nil \\{\\s*\\}"}
+  - {type: reviewer_rubric, rubric: Errors are caught where something can be done about them; the user sees a useful message; the details are logged; an ignored error has a comment saying why.}

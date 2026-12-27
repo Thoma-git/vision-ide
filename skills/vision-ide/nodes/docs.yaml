@@ -1,0 +1,17 @@
+id: docs
+title: Update documentation
+summary: Bring the documents back in line with what was built.
+stages:
+  - id: compare
+    title: Compare
+    who: agent
+    do: Read the documents this node links to against the code and the decisions made since. List what is wrong, missing or outdated.
+  - id: write
+    title: Write
+    who: agent
+    do: Update them on the branch in their own style. Change only what is out of date, and leave the user's intentions alone; if a document contradicts a decision, ask.
+  - id: check
+    title: Check
+    who: agent
+    on_fail: write
+    do: Follow the instructions in the changed documents and check every command, path and link in them.

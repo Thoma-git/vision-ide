@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>vision-ide</title>
+  <link rel="icon" href="data:,">
+  <script src="/ui/theme.js"></script>
+  <link rel="stylesheet" href="/ui/style.css">
+  <script src="/vendor/elkjs/elk-api.js" defer></script>
+  <script type="module" src="/ui/app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <h1 id="project">vision-ide</h1>
+    <nav class="tabs" aria-label="Views">
+      <a href="#project" data-view="project">Project</a>
+      <a href="#system" data-view="system">System map</a>
+      <a href="#work" data-view="work">Work graph</a>
+      <a href="#outline" data-view="outline">Outline</a>
+      <a href="#inbox" data-view="inbox">Inbox</a>
+      <a href="#workflows" data-view="workflows">Workflows</a>
+      <a href="#decisions" data-view="decisions">Decisions</a>
+      <a href="#away" data-view="away">Away</a>
+      <a href="#chat" data-view="chat">Chat</a>
+    </nav>
+    <label class="lens">Lens
+      <select id="lens"></select>
+    </label>
+    <label class="lens">Theme
+      <select id="theme"><option value="">System</option><option value="light">Light</option><option value="dark">Dark</option></select>
+    </label>
+    <span id="agent-status" class="pill" data-status="offline" role="status">Agent offline</span>
+  </header>
+
+  <div class="banners">
+    <p id="banner-connection" class="banner banner-error" role="alert" hidden>
+      Lost the connection to the vision-ide server; retrying. If it was stopped, run
+      <code>vision-ide serve</code> and open the link it prints.
+    </p>
+    <p id="banner-terminal" class="banner banner-attention" role="alert" hidden>
+      <strong>Claude Code needs you in the terminal.</strong> <span id="banner-terminal-message"></span>
+    </p>
+    <p id="banner-offline" class="banner" hidden>
+      <strong>No agent is listening.</strong> What you send is kept: the agent sees it when you
+      run <code>/vision-ide</code> in Claude Code again.
+    </p>
+    <div id="banner-progress" class="banner progress" role="status" hidden></div>
+    <div id="banner-away" class="banner banner-away" role="status" hidden></div>
+    <div id="banner-stale" class="banner stale" hidden></div>
+  </div>
+
+  <section id="approvals" class="approvals" aria-labelledby="approvals-title" hidden>
+    <h2 id="approvals-title">Commands waiting for your approval</h2>
+    <p>
+      A concern checks the project by running these commands. Each would run on this computer,
+      from the project folder, with your permissions, whenever the agent checks that concern.
+      Nothing runs until you approve it here; changing the command makes it wait again.
+      Approve only what you would run yourself.
+    </p>
+    <ul id="approvals-list"></ul>
+  </section>
+
+  <main id="main">
+    <section id="graph" class="graph" aria-labelledby="graph-title" hidden>
+      <h2 id="graph-title" class="visually-hidden">Graph</h2>
+      <div class="graph-top">
+        <nav aria-label="Where you are"><ol id="crumbs" class="crumbs"></ol></nav>
+        <div id="graph-toggles" class="toggles" role="group" aria-label="Highlight" hidden>
+          <button type="button" id="toggle-you" class="toggle toggle-you" aria-pressed="false"></button>
+          <button type="button" id="toggle-agent" class="toggle toggle-agent" aria-pressed="false"></button>
+          <button type="button" id="toggle-critical" class="toggle toggle-critical" aria-pressed="true"></button>
+        </div>
+      </div>
+      <p id="graph-around" class="around" hidden></p>
+      <div id="graph-canvas" class="canvas show-critical"></div>
+      <p id="graph-message" class="muted message" role="status" hidden></p>
+      <div id="graph-edges" class="edges" role="status" hidden></div>
+    </section>
+
+    <section id="about" class="project" aria-labelledby="about-title" hidden>
+      <h2 id="about-title" class="visually-hidden">Project</h2>
+    </section>
+
+    <section id="inbox" class="inbox" aria-labelledby="inbox-title" hidden>
+      <h2 id="inbox-title" class="visually-hidden">Inbox</h2>
+    </section>
+
+    <section id="workflows" class="workflows" aria-labelledby="workflows-title" hidden>
+      <h2 id="workflows-title" class="visually-hidden">Workflows</h2>
+    </section>
+
+    <section id="away" class="project" aria-labelledby="away-title" hidden>
+      <h2 id="away-title" class="visually-hidden">Work while I'm away</h2>
+    </section>
+
+    <section id="decisions" class="decisions" aria-labelledby="decisions-title" hidden>
+      <h2 id="decisions-title" class="visually-hidden">Decisions</h2>
+    </section>
+
+    <section id="outline" class="outline" aria-labelledby="outline-title">
+      <h2 id="outline-title" class="visually-hidden">Outline</h2>
+      <h3>System</h3>
+      <div id="outline-system"><p class="muted">Loading…</p></div>
+      <h3>Work</h3>
+      <div id="outline-work"><p class="muted">Loading…</p></div>
+      <p id="validation" class="muted"></p>
+    </section>
+
+    <div class="side">
+    <section id="panel" class="panel" aria-label="The selected node" tabindex="0" hidden></section>
+
+    <section class="chat" aria-labelledby="chat-title">
+      <h2 id="chat-title" class="visually-hidden">Chat with the agent</h2>
+      <ol id="messages" role="log" aria-live="polite"></ol>
+      <form id="composer">
+        <p id="context" class="context" hidden>
+          About <strong id="context-node"></strong>
+          <button type="button" id="context-clear" class="link" aria-label="Don't attach the node">✕</button>
+        </p>
+        <textarea id="input" rows="3" aria-label="Message" placeholder="Message the agent. Enter sends; Shift+Enter starts a new line."></textarea>
+        <div class="row">
+          <span id="send-error" class="error" role="alert"></span>
+          <button type="submit" id="send">Send</button>
+        </div>
+      </form>
+    </section>
+    </div>
+  </main>
+</body>
+</html>
